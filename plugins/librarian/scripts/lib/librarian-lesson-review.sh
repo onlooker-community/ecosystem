@@ -188,10 +188,9 @@ librarian_lesson_confirm() {
 	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
 	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id" >&2; return 1; }
 
-	local proposal candidate current_status
+	local proposal candidate
 	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
 	candidate=$(printf '%s' "$proposal" | jq -c '.candidate' 2>/dev/null) || return 1
-	current_status=$(printf '%s' "$proposal" | jq -r '.status // ""' 2>/dev/null)
 
 	# A parked candidate carries no scope of its own. Confirming it without a
 	# justification would write a lesson asserting nothing, which
@@ -248,6 +247,22 @@ librarian_lesson_confirm() {
 		printf 'version_independent requires org or public visibility: a private lesson runs no jury, so its justification would go unchecked and the lesson would never expire\n' >&2
 		return 1
 	fi
+
+	_librarian_lesson_confirm_write "$path" "$proposal" "$lesson_id" "$visibility" "$asserted_by" \
+		"$candidate" "$candidate_before" "$edited_fields"
+}
+
+# The confirm transition and write, shared by confirm and nominate. The caller
+# has already built the candidate as it should be confirmed. candidate_before
+# is "" when the caller changed nothing. edited_fields is a JSON array, [] for
+# none.
+#
+# Usage: _librarian_lesson_confirm_write <path> <proposal> <lesson_id> <visibility> <asserted_by> <candidate> <candidate_before> <edited_fields>
+_librarian_lesson_confirm_write() {
+	local path="$1" proposal="$2" lesson_id="$3" visibility="$4" asserted_by="$5"
+	local candidate="$6" candidate_before="$7" edited_fields="${8:-[]}"
+	local current_status
+	current_status=$(printf '%s' "$proposal" | jq -r '.status // ""' 2>/dev/null)
 
 	# Guard the transition, not just the write. Each write below is already
 	# atomic (one merged jq expression, one write), but an unguarded SEQUENCE
