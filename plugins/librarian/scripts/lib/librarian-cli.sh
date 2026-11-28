@@ -5,6 +5,7 @@
 #   librarian_cli list                         # one-line summary + table of pending proposals
 #   librarian_cli lessons list [--confirmed]   # pending lesson queue, or the confirmed ones
 #   librarian_cli lessons rubric <lesson_id>   # criteria + definitions to hand each judge
+#   librarian_cli lessons reobserve <lesson_id|--all>  # re-read pending candidates' versions
 #   librarian_cli show <proposal_id>           # full proposal body + provenance + conflict state
 #   librarian_cli accept <proposal_id>         # write to typed memory store, mark accepted
 #   librarian_cli reject <proposal_id> [reason]  # tombstone + mark rejected
@@ -27,7 +28,8 @@
 # librarian-lesson-promote.sh. librarian_cli_lessons_reconsider also calls
 # librarian_lesson_transform_one, so a caller that reaches it sources
 # librarian-lesson-observe.sh, librarian-lesson-scope.sh and
-# librarian-lesson-transform.sh too.
+# librarian-lesson-transform.sh too. librarian_cli_lessons_reobserve needs
+# librarian-lesson-observe.sh and librarian-lesson-scope.sh.
 
 # ----------------------------------------------------------------------------
 # Project key + memory store path resolution
@@ -771,6 +773,39 @@ librarian_cli_lessons_defer() {
 	printf 'Deferred %s; it stays in the queue, and the unattended stage will leave it alone.\n' "$lesson_id"
 }
 
+# Re-read pending candidates' versions from their projects. Costs no model
+# call. A candidate whose project can't be found comes out unresolved, as at
+# transform (D6), and stays in the queue.
+#
+# Usage: librarian_cli_lessons_reobserve <lesson_id|--all> [cwd]
+librarian_cli_lessons_reobserve() {
+	local target="${1:-}" cwd="${2:-}"
+	[[ -z "$target" ]] && { printf 'usage: librarian_cli lessons reobserve <lesson_id|--all> [cwd]\n'; return 1; }
+	case "$cwd" in --*) printf 'unknown option: %s\n' "$cwd" >&2; return 1 ;; esac
+
+	local key
+	_librarian_cli_project_key key "$cwd"
+	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
+
+	if [[ "$target" != "--all" ]]; then
+		case "$target" in --*) printf 'unknown option: %s\n' "$target" >&2; return 1 ;; esac
+		local out
+		out=$(librarian_lesson_reobserve "$key" "$target") || return 1
+		printf '%s  %s\n' "$target" "$out"
+		return 0
+	fi
+
+	local id out n=0
+	while IFS= read -r id; do
+		[[ -z "$id" ]] && continue
+		if out=$(librarian_lesson_reobserve "$key" "$id" 2>&1); then
+			n=$((n + 1))
+		fi
+		printf '%s  %s\n' "$id" "$out"
+	done < <(librarian_lesson_list_pending "$key" | jq -r '.[].id')
+	printf 'reobserved %s pending candidates\n' "$n"
+}
+
 # One authoritative line for the whole lesson queue.
 #
 # Reports a count per status rather than pending alone, because the judge walk
@@ -1071,6 +1106,7 @@ librarian_cli_lessons() {
 		queue) librarian_cli_lessons_queue "$@" ;;
 		veto) librarian_cli_lessons_veto "$@" ;;
 		defer) librarian_cli_lessons_defer "$@" ;;
+		reobserve) librarian_cli_lessons_reobserve "$@" ;;
 		status) librarian_cli_lessons_status "$@" ;;
 		rubric) librarian_cli_lessons_rubric "$@" ;;
 		*) printf 'unknown lessons action: %s\n' "$verb"; return 2 ;;

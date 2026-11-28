@@ -486,3 +486,42 @@ librarian_lesson_pass() {
 
 	printf '%s\n' "$line" >> "$(librarian_lesson_passed_path "$key")"
 }
+
+# Re-read a pending candidate's versions and re-derive its scope (D2, D4, D5).
+# For candidates proposed before the transform read versions itself: their
+# scope came from the model, or they were parked unscoped. The stack is left
+# as written, topics and all, since moving one is a person's call at
+# nominate. Only pending candidates: a confirmed one is what a person
+# nominated, and changing it under them would change what the jury judges.
+#
+# Usage: librarian_lesson_reobserve <key> <lesson_id>
+librarian_lesson_reobserve() {
+	local key="$1" lesson_id="$2"
+	[[ -z "$key" || -z "$lesson_id" ]] && return 1
+	local path
+	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
+	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id" >&2; return 1; }
+
+	local proposal status candidate
+	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
+	status=$(printf '%s' "$proposal" | jq -r '.status // ""')
+	[[ "$status" == "pending" ]] || {
+		printf 'Lesson %s is %s, not pending; reobserve only re-reads pending candidates.\n' "$lesson_id" "${status:-unreadable}" >&2
+		return 1
+	}
+	candidate=$(printf '%s' "$proposal" | jq -c '.candidate')
+	candidate=$(librarian_lesson_apply_observation "$candidate") || {
+		printf 'Lesson %s has a stack that is not a list of tool names; it was not re-read.\n' "$lesson_id" >&2
+		return 1
+	}
+	librarian_lesson_validate_candidate "$candidate" 2>/dev/null || {
+		printf 'Lesson %s does not validate after re-reading; left as it was.\n' "$lesson_id" >&2
+		return 1
+	}
+
+	local updated
+	updated=$(printf '%s' "$proposal" | jq --argjson c "$candidate" '.candidate = $c') || return 1
+	librarian_lesson_write_atomic "$path" "$updated" || return 1
+	printf '%s' "$candidate" | jq -r '
+		.applies_to.scope.kind + (if (.evidence.unresolved | length) > 0 then ":unresolved" else "" end)'
+}
