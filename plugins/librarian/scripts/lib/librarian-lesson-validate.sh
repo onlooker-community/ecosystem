@@ -81,7 +81,7 @@ _LIBRARIAN_LESSON_STRUCTURAL='
 				and (.value | type) == "object"
 				and ((.value | keys) - ["version", "source", "basis", "flavor"] | length) == 0
 				and (.value.version | type) == "string" and (.value.version | length) > 0
-				and (.value.source | IN("lockfile", "manifest", "mise", "workflow", "component", "probe"))
+				and (.value.source | IN("lockfile", "manifest", "mise", "workflow", "component", "probe", "person"))
 				and (.value.basis | IN("session_commit", "head", "machine"))
 				and ((.value | has("flavor") | not) or (.value.flavor | IN("gnu", "bsd")))
 			))))

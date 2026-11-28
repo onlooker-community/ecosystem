@@ -45,7 +45,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["lockfile", "manifest", "mise", "workflow", "component", "probe"]
+            "enum": ["lockfile", "manifest", "mise", "workflow", "component", "probe", "person"]
           },
           "basis": {
             "type": "string",

@@ -296,6 +296,14 @@ describe('lesson-contract 2.2.0 shapes', () => {
     );
   });
 
+  it('agree that a person-supplied version is accepted', () => {
+    assertAgree(
+      'person',
+      observed({ observed_on: { vite: { version: '2024-09-23', source: 'person', basis: 'machine' } } }),
+      true,
+    );
+  });
+
   for (const [name, obs] of [
     ['an unknown source', { version: '1.0.0', source: 'guess', basis: 'head' }],
     ['a truncated source', { version: '1.0.0', source: 'lock', basis: 'head' }],
