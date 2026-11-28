@@ -374,6 +374,14 @@ librarian_lesson_nominate() {
 		printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
 		return 1
 	fi
+	# The shared writer treats a repeat at the same visibility and candidate as
+	# done, which would leave a model's assertion standing under a person's
+	# nomination. asserted_by picks the rubric and the promote hold, so the
+	# person has to take the confirmation back first.
+	if printf '%s' "$proposal" | jq -e '.status == "confirmed" and (.asserted_by // "") != "human"' >/dev/null 2>&1; then
+		printf 'Lesson %s is already confirmed by the unattended path; withdraw it, then nominate it.\n' "$lesson_id" >&2
+		return 1
+	fi
 	candidate=$(printf '%s' "$proposal" | jq -c '.candidate' 2>/dev/null) || return 1
 
 	# A stack nothing has read yet has no evidence to derive a scope from.
@@ -386,11 +394,16 @@ librarian_lesson_nominate() {
 	# Each request must name a stack entry, and a version only an unresolved one.
 	local bad
 	bad=$(printf '%s' "$candidate" | jq -r --argjson v "$versions" --argjson t "$topics" '
-		(.applies_to.stack) as $s
+		. as $c | (.applies_to.stack) as $s
 		| ((.evidence.observed_on // {}) | keys) as $o
+		| (.evidence.unresolved // []) as $u
 		| ([$t[] | select(IN($s[]) | not) | "\(.) is not in the stack"]
 		   + [$v | keys[] | select(IN($s[]) | not) | "\(.) is not in the stack"]
-		   + [$v | keys[] | select(IN($o[])) | "\(.) was read by Observe; its version is evidence and is not replaced"]
+		   + [$v | to_entries[] | select(.key | IN($s[]) and IN($o[]))
+		      | "\(.key) " + (if (($c.evidence.observed_on // {})[.key].source) == "person"
+		          then "was already supplied by a person; withdraw to change it"
+		          else "was read by Observe; its version is evidence and is not replaced" end)]
+		   + [$v | keys[] | select(IN($s[]) and (IN($o[]) | not) and (IN($u[]) | not)) | "\(.) has no unresolved version to supply"]
 		   + [$v | keys[] | select(IN($t[])) | "\(.) cannot both get a version and move to topics"]
 		   + [$v | to_entries[] | select((.value | type) != "string" or (.value | test("^\\s*$"))) | "\(.key) has a blank version"])
 		| .[]') || return 1
@@ -414,8 +427,11 @@ librarian_lesson_nominate() {
 			.evidence.unresolved = [.evidence.unresolved[] | select(IN($t[]) | not) | select(IN($v | keys[]) | not)]
 		   else . end)') || return 1
 
+	# Unresolved, plus any stack entry nothing recorded a version for.
 	local left
-	left=$(printf '%s' "$candidate" | jq -r '(.evidence.unresolved // []) | join(", ")')
+	left=$(printf '%s' "$candidate" | jq -r '
+		((.evidence.unresolved // []) + (.applies_to.stack - ((.evidence.observed_on // {}) | keys)))
+		| unique | join(", ")')
 	if [[ -n "$left" ]]; then
 		printf 'No source could read a version for: %s. Give each one with --version ENTRY=VERSION, or move it to topics with --topic ENTRY if it is a concept rather than a tool.\n' "$left" >&2
 		return 1

@@ -243,3 +243,42 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
   [ "$status" -eq 0 ] || return 1
   [[ "$output" == *"$id"* ]]
 }
+
+@test "nominate refuses a lesson the unattended path already confirmed, and says to withdraw" {
+  id=$(_seed '["vite"]' "$_VITE" '[]' "$_VITE_SCOPE")
+  librarian_lesson_confirm "$PROJECT_KEY" "$id" org "" model || return 1
+  jq -e '.status == "confirmed" and .asserted_by == "model"' "$(_file "$id")" || return 1
+  cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]'
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"withdraw"* ]] || return 1
+  cmp "${BATS_TEST_TMPDIR}/before.json" "$(_file "$id")"
+}
+
+@test "a version for an entry that was never unresolved is refused" {
+  id=$(_seed '["vite","Other"]' '{"vite":{"version":"5.4.21","source":"manifest","basis":"head"},"Other":{"version":"1.2.0","source":"lockfile","basis":"head"}}' '[]' "$_VITE_SCOPE")
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{"Other":"2.0.0"}' '[]'
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"read by Observe"* ]] || return 1
+  id=$(_seed '["vite","Gap"]' "$_VITE" '[]' "$_VITE_SCOPE")
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{"Gap":"2.0.0"}' '[]'
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"no unresolved version to supply"* ]]
+}
+
+@test "a stack entry in neither observed_on nor unresolved blocks nomination" {
+  id=$(_seed '["vite","Gap"]' "$_VITE" '[]' "$_VITE_SCOPE")
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]'
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"Gap"* ]]
+}
+
+@test "repeating a person's version says a person supplied it, not Observe" {
+  id=$(_seed_sentry)
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{"Sentry":"8.1.0"}' '[]'
+  [ "$status" -eq 0 ] || return 1
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{"Sentry":"8.1.0"}' '[]'
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"already supplied by a person"* ]] || return 1
+  [[ "$output" != *"read by Observe"* ]]
+}
