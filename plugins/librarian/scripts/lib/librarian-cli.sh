@@ -625,6 +625,98 @@ librarian_cli_lessons_pass() {
 	printf 'Passed on %s.\n' "$lesson_id"
 }
 
+# Keep a lesson local (D1): its claim becomes a typed memory in this project,
+# accepted in the same step since the person deciding is present, and the
+# candidate is retired. Local knowledge then reaches memory instead of being
+# passed or declined. No model call: the person picks the type.
+#
+# Usage: librarian_cli_lessons_keep_local <lesson_id> [type] [--title TEXT] [cwd]
+librarian_cli_lessons_keep_local() {
+	local lesson_id="${1:-}"
+	[[ -z "$lesson_id" ]] && { printf 'usage: librarian_cli lessons keep-local <lesson_id> [user|feedback|project|reference] [--title TEXT] [cwd]\n'; return 1; }
+	shift
+	local type="project" title="" title_given=0 cwd=""
+	case "${1:-}" in user | feedback | project | reference) type="$1"; shift ;; esac
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--title) title="${2:-}"; title_given=1; shift; [[ $# -gt 0 ]] && shift ;;
+			--*) printf 'unknown option: %s\n' "$1" >&2; return 1 ;;
+			*)
+				if [[ -z "$cwd" && ! -d "$1" ]]; then
+					printf 'memory type must be one of: user, feedback, project, reference\n' >&2
+					return 1
+				fi
+				cwd="$1"; shift ;;
+		esac
+	done
+	if [[ "$title_given" -eq 1 && "$title" =~ ^[[:space:]]*$ ]]; then
+		printf 'title is blank after trimming whitespace; omit --title to use the claim.\n' >&2
+		return 1
+	fi
+
+	# The skill's Setup does not source the classifier, and this verb needs only
+	# its filename rule. Resolved from this file so a standalone copy finds it.
+	if ! declare -F librarian_classifier_filename >/dev/null; then
+		# shellcheck disable=SC1091
+		source "$(dirname "${BASH_SOURCE[0]}")/librarian-classifier.sh" || return 1
+	fi
+
+	local key path proposal status
+	_librarian_cli_project_key key "$cwd"
+	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
+	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
+	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id"; return 1; }
+	proposal=$(jq '.' "$path") || return 1
+	status=$(printf '%s' "$proposal" | jq -r '.status // ""')
+	case "$status" in
+		pending) ;;
+		confirmed) printf 'Lesson %s is nominated; withdraw it first.\n' "$lesson_id" >&2; return 1 ;;
+		kept_local) printf 'Lesson %s was already kept local.\n' "$lesson_id" >&2; return 1 ;;
+		*) printf 'Lesson %s is %s; only a pending lesson can be kept local.\n' "$lesson_id" "$status" >&2; return 1 ;;
+	esac
+
+	local claim rationale body filename mem_dir
+	claim=$(printf '%s' "$proposal" | jq -r '.candidate.claim')
+	rationale=$(printf '%s' "$proposal" | jq -r '.candidate.rationale')
+	[[ -z "$title" ]] && title="$claim"
+	body=$(printf '%s\n\n**Why:** %s' "$claim" "$rationale")
+	filename=$(librarian_classifier_filename "$type" "$title")
+	mem_dir=$(_librarian_cli_memory_dir "$cwd")
+	[[ -z "$mem_dir" ]] && { printf 'Could not resolve typed memory store path.\n'; return 1; }
+	if [[ -e "${mem_dir}/${filename}" ]]; then
+		printf 'A memory named %s already exists; give a different --title.\n' "$filename" >&2
+		return 1
+	fi
+
+	local pid now mem_proposal
+	pid=$(librarian_ulid)
+	now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+	mem_proposal=$(printf '%s' "$proposal" | jq -c \
+		--arg id "$pid" --arg t "$now" --arg type "$type" --arg fn "$filename" \
+		--arg title "$title" --arg body "$body" --arg lid "$lesson_id" '
+		{id: $id, created_at: $t,
+		 source_artifact_ids: (.candidate.evidence.artifact_ids // []),
+		 source_session_ids: (.candidate.evidence.session_ids // []),
+		 proposed: {type: $type, filename: $fn, title: $title, body: $body,
+		            description: .candidate.claim, classifier_confidence: 1},
+		 conflict_state: "none", conflict_with: [], status: "pending",
+		 kept_from_lesson: $lid}') || return 1
+	librarian_storage_write_proposal "$key" "$pid" "$mem_proposal" >/dev/null || return 1
+	librarian_cli_accept "$pid" "$cwd" >/dev/null || {
+		printf 'Wrote memory proposal %s but could not accept it; the lesson stays pending. Review it with /librarian review.\n' "$pid" >&2
+		return 1
+	}
+
+	local updated
+	updated=$(printf '%s' "$proposal" | jq --arg t "$now" --arg pid "$pid" \
+		'.status = "kept_local" | .kept_local_at = $t | .memory_proposal_id = $pid') || return 1
+	librarian_lesson_write_atomic "$path" "$updated" || return 1
+	librarian_emit "librarian.lesson.kept_local" "${CLAUDE_SESSION_ID:-cli}" "$(jq -cn \
+		--arg l "$lesson_id" --arg p "$pid" --arg m "$type" \
+		'{lesson_id: $l, proposal_id: $p, memory_type: $m}')"
+	printf 'Kept %s local as %s memory %s.\n' "$lesson_id" "$type" "$filename"
+}
+
 librarian_cli_lessons_withdraw() {
 	local lesson_id="${1:-}"
 	local cwd="${2:-}"
@@ -835,7 +927,7 @@ librarian_cli_lessons_status() {
 	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
 
 	local s counts=()
-	for s in pending confirmed approved rejected declined; do
+	for s in pending confirmed approved rejected declined kept_local; do
 		counts+=("$(librarian_lesson_list_by_status "$key" "$s" | jq 'length')")
 	done
 
@@ -844,8 +936,8 @@ librarian_cli_lessons_status() {
 	local awaiting
 	awaiting=$(librarian_lesson_list_awaiting_promotion "$key" | grep -c .)
 
-	printf 'lessons pending: %s, nominated: %s, approved: %s, rejected: %s, declined: %s, awaiting promotion: %s\n' \
-		"${counts[0]}" "${counts[1]}" "${counts[2]}" "${counts[3]}" "${counts[4]}" "$awaiting"
+	printf 'lessons pending: %s, nominated: %s, approved: %s, rejected: %s, declined: %s, kept local: %s, awaiting promotion: %s\n' \
+		"${counts[0]}" "${counts[1]}" "${counts[2]}" "${counts[3]}" "${counts[4]}" "${counts[5]}" "$awaiting"
 }
 
 # Replay declined artifacts back through the transform. Two reasons are
@@ -1105,6 +1197,7 @@ librarian_cli_lessons() {
 		show) librarian_cli_lessons_show "$@" ;;
 		nominate) librarian_cli_lessons_nominate "$@" ;;
 		pass) librarian_cli_lessons_pass "$@" ;;
+		keep-local) librarian_cli_lessons_keep_local "$@" ;;
 		withdraw) librarian_cli_lessons_withdraw "$@" ;;
 		judge) librarian_cli_lessons_judge "$@" ;;
 		promote) librarian_cli_lessons_promote "$@" ;;

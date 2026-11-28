@@ -287,6 +287,10 @@ _librarian_lesson_confirm_write() {
 			printf 'Lesson %s was passed on; it cannot be confirmed.\n' "$lesson_id" >&2
 			return 1
 			;;
+		kept_local)
+			printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
+			return 1
+			;;
 		*)
 			printf 'Lesson %s has an unrecognized status: %s\n' "$lesson_id" "$current_status" >&2
 			return 1
@@ -366,6 +370,10 @@ librarian_lesson_nominate() {
 
 	local proposal candidate
 	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
+	if [[ "$(printf '%s' "$proposal" | jq -r '.status // ""')" == "kept_local" ]]; then
+		printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
+		return 1
+	fi
 	candidate=$(printf '%s' "$proposal" | jq -c '.candidate' 2>/dev/null) || return 1
 
 	# A stack nothing has read yet has no evidence to derive a scope from.
@@ -471,6 +479,8 @@ librarian_lesson_hold() {
 	if [[ "$current_status" != "pending" ]]; then
 		if [[ "$current_status" == "confirmed" ]]; then
 			printf 'Lesson %s is confirmed, not pending; withdraw takes it back and holds it.\n' "$lesson_id" >&2
+		elif [[ "$current_status" == "kept_local" ]]; then
+			printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
 		else
 			printf 'Lesson %s is %s, not pending; there is nothing to hold.\n' "$lesson_id" "${current_status:-unreadable}" >&2
 		fi
@@ -522,6 +532,10 @@ librarian_lesson_unconfirm() {
 			# Silently moving it back to pending would leave passed.jsonl
 			# asserting a decision the proposal contradicts.
 			printf 'Lesson %s was passed on, not confirmed; withdraw does not undo that.\n' "$lesson_id" >&2
+			return 1
+			;;
+		kept_local)
+			printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
 			return 1
 			;;
 		*)
@@ -588,6 +602,10 @@ librarian_lesson_pass() {
 			printf 'Lesson %s is confirmed for the jury; it cannot be passed on now.\n' "$lesson_id" >&2
 			return 1
 			;;
+		kept_local)
+			printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
+			return 1
+			;;
 		*)
 			printf 'Lesson %s has an unrecognized status: %s\n' "$lesson_id" "$current_status" >&2
 			return 1
@@ -632,6 +650,10 @@ librarian_lesson_reobserve() {
 	local proposal status candidate
 	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
 	status=$(printf '%s' "$proposal" | jq -r '.status // ""')
+	[[ "$status" == "kept_local" ]] && {
+		printf 'Lesson %s was kept local as a memory; it is no longer a candidate.\n' "$lesson_id" >&2
+		return 1
+	}
 	[[ "$status" == "pending" ]] || {
 		printf 'Lesson %s is %s, not pending; reobserve only re-reads pending candidates.\n' "$lesson_id" "${status:-unreadable}" >&2
 		return 1
