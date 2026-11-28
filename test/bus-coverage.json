@@ -132,7 +132,7 @@
     "historian.config.warning": "no config-validation-warning branch exists in historian-config.sh; nothing in the plugin emits this type yet",
     "historian.prune.complete": "historian/README.md lists retention-sweep pruning under Status as deferred to a follow-up landing",
     "historian.purge.complete": "historian/README.md lists manual purge under Status as deferred to a follow-up landing",
-    "librarian.lesson.self_checked": "schema 3.13.0 registers it for the planned lesson self-check; no code path emits it yet (the plans are kept in docs, not built)",
+    "librarian.lesson.self_checked": "retired and never emitted: the lesson self-check it was registered for was dropped (b5c084e8) and schema PR #119 retired the type. The installed @onlooker-community/schema still lists it, so it stays triaged here.",
     "librarian.proposal.merged": "librarian-cli.sh only implements the accept/reject subcommands; the merge-into-X resolution from docs/design.md has no code path",
     "librarian.proposal.superseded": "librarian-cli.sh only implements the accept/reject subcommands; the supersede-X resolution from docs/design.md has no code path",
     "meridian.hint.delivered": "plugin lives in another repo",

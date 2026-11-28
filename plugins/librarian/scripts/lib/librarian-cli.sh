@@ -654,8 +654,9 @@ librarian_cli_lessons_keep_local() {
 		return 1
 	fi
 
-	# The skill's Setup does not source the classifier, and this verb needs only
-	# its filename rule. Resolved from this file so a standalone copy finds it.
+	# This verb needs only the classifier's filename rule. The skill's Setup
+	# sources it, but the CLI is also reached outside the skill, so it is
+	# resolved from this file when absent and a standalone copy still finds it.
 	if ! declare -F librarian_classifier_filename >/dev/null; then
 		# shellcheck disable=SC1091
 		source "$(dirname "${BASH_SOURCE[0]}")/librarian-classifier.sh" || return 1
