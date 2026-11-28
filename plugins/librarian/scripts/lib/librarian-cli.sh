@@ -3,7 +3,7 @@
 #
 # Exposes:
 #   librarian_cli list                         # one-line summary + table of pending proposals
-#   librarian_cli lessons list [--confirmed]   # pending lesson queue, or the confirmed ones
+#   librarian_cli lessons list [--nominated]   # pending lesson queue, or the nominated ones
 #   librarian_cli lessons rubric <lesson_id>   # criteria + definitions to hand each judge
 #   librarian_cli lessons reobserve <lesson_id|--all>  # re-read pending candidates' versions
 #   librarian_cli show <proposal_id>           # full proposal body + provenance + conflict state
@@ -29,7 +29,8 @@
 # librarian_lesson_transform_one, so a caller that reaches it sources
 # librarian-lesson-observe.sh, librarian-lesson-scope.sh and
 # librarian-lesson-transform.sh too. librarian_cli_lessons_reobserve needs
-# librarian-lesson-observe.sh and librarian-lesson-scope.sh.
+# librarian-lesson-observe.sh and librarian-lesson-scope.sh; librarian_cli_lessons_nominate
+# needs librarian-lesson-scope.sh.
 
 # ----------------------------------------------------------------------------
 # Project key + memory store path resolution
@@ -390,18 +391,18 @@ librarian_cli_status() {
 # should not sit one keystroke apart.
 # ----------------------------------------------------------------------------
 
-# Usage: librarian_cli_lessons_list [--confirmed] [cwd]
+# Usage: librarian_cli_lessons_list [--nominated] [cwd]
 #
-# Bare `list` shows the pending queue the review walk drives. `--confirmed`
-# shows lessons already confirmed and not yet judged, which is otherwise
-# undiscoverable: unconfirm operates only on a `confirmed` lesson, and the
-# pending list by definition never contains one. Without this view a human who
-# confirmed at the wrong visibility last session has no way back to the id.
+# Bare `list` shows the pending queue the review walk drives. `--nominated`
+# (`--confirmed` is kept as an alias) shows lessons already nominated and not
+# yet judged, which is otherwise undiscoverable: withdraw operates only on a
+# nominated lesson, and the pending list by definition never contains one.
+# Without this view a human who nominated at the wrong visibility last session has no way back to the id.
 librarian_cli_lessons_list() {
 	local status="pending" cwd="" json=0
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			--confirmed) status="confirmed"; shift ;;
+			--nominated | --confirmed) status="confirmed"; shift ;;
 			--json) json=1; shift ;;
 			--*)
 				# Same contract as the sibling verbs: an unrecognized flag is
@@ -445,7 +446,7 @@ librarian_cli_lessons_list() {
 	printf '%s' "$rows" | jq -r --arg status "$status" '.[]
 		| "\(.id)  \(.candidate.claim)"
 		  + (if .candidate.applies_to.scope.kind == "unscoped"
-		     then " — needs scope"
+		     then " — needs versions"
 		     elif .candidate.applies_to.scope.kind == "no_stack"
 		     then " — no tool" else "" end)
 		  + (if $status == "pending"
@@ -467,7 +468,7 @@ librarian_cli_lessons_show() {
 	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id"; return 1; }
 
 	# visibility sits next to status because the two are read together: it is
-	# the field a human needs to check before deciding whether to unconfirm,
+	# the field a human needs to check before deciding whether to withdraw,
 	# and it is only set on a confirmed lesson. A pending one renders `—`
 	# rather than a jq `null`, so the absence reads as "not decided yet".
 	jq -r '
@@ -481,9 +482,9 @@ librarian_cli_lessons_show() {
 		"stack:       \(.candidate.applies_to.stack | join(", "))",
 		"scope:       \(.candidate.applies_to.scope | tojson)"
 			+ (if .candidate.applies_to.scope.kind == "unscoped"
-			   then "   — needs a justification, at org or public visibility"
+			   then "   — needs versions before it can be nominated"
 			   elif .candidate.applies_to.scope.kind == "no_stack"
-			   then "   — no tool; needs no justification"
+			   then "   — names no tool"
 			   else "" end),
 		# Entries no source could version: why the unattended path left this
 		# candidate for a person (D6).
@@ -497,10 +498,14 @@ librarian_cli_lessons_show() {
 		(if .auto_refusal then
 			"refused:     \(.auto_refusal.reason // "(no reason given)")"
 		 else empty end),
-		# A person corrected the text the transform wrote, at confirm (ONL-307).
+		# A person corrected the text the transform wrote, at nominate (ONL-307).
 		(if .confirm_edits then
-			"edited:      \(.confirm_edits.fields | join(", ")), by a person at confirm"
+			"edited:      \(.confirm_edits.fields | join(", ")), by a person at nominate"
 		 else empty end),
+		# A version a person reported, not one read from the project.
+		((.candidate.evidence | objects | .observed_on // {}) | to_entries[]
+			| select(.value.source == "person")
+			| "supplied:    \(.key) \(.value.version), by a person"),
 		# A person held it against the unattended stage (ONL-112).
 		(if .auto_hold then
 			"held:        by \(.auto_hold.by) at \(.auto_hold.at); the unattended stage leaves it alone"
@@ -513,29 +518,47 @@ librarian_cli_lessons_show() {
 	' "$path"
 }
 
-librarian_cli_lessons_confirm() {
+# Usage: librarian_cli_lessons_nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]
+#
+# Named flags only, and an unknown one is refused: this verb commits a lesson
+# toward leaving this machine, so a typo'd flag must never fall through to the
+# cwd bucket and nominate without the version or topic the caller meant.
+#
+# --version supplies a version for an entry no source could read, and --topic
+# moves an entry out of the stack. --claim and --rationale replace the
+# transform's text before the jury reads it (ONL-307).
+librarian_cli_lessons_nominate() {
 	local lesson_id="${1:-}"
 	local visibility="${2:-}"
 	[[ -z "$lesson_id" || -z "$visibility" ]] && {
-		printf 'usage: librarian_cli lessons confirm <lesson_id> <private|org|public> [--justification TEXT] [--claim TEXT] [--rationale TEXT] [cwd]\n'
+		printf 'usage: librarian_cli lessons nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]\n'
 		return 1
 	}
 	shift 2
 
-	# --justification is a named flag, not a position. This is the verb that
-	# commits a lesson toward leaving this machine, so a caller who supplies
-	# cwd but omits justification must never have cwd silently misread as the
-	# justification that flips scope to version_independent.
-	#
-	# --claim and --rationale replace the transform's text before the jury
-	# reads it (ONL-307). They are named flags for the same reason.
-	local justification="" justification_given=0 cwd=""
-	local claim="" claim_given=0 rationale="" rationale_given=0
+	local cwd="" versions='{}' topics='[]'
+	local claim="" claim_given=0 rationale="" rationale_given=0 pair
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			--justification | --claim | --rationale)
+			--version)
+				pair="${2:-}"
+				if [[ ! "$pair" =~ ^[^=]+=.+$ ]]; then
+					printf -- '--version takes ENTRY=VERSION, with a non-empty entry and version.\n' >&2
+					return 1
+				fi
+				versions=$(printf '%s' "$versions" | jq -c --arg k "${pair%%=*}" --arg v "${pair#*=}" '. + {($k): $v}') || return 1
+				shift 2
+				;;
+			--topic)
+				if [[ -z "${2:-}" ]]; then
+					printf -- '--topic takes an entry from the stack.\n' >&2
+					return 1
+				fi
+				topics=$(printf '%s' "$topics" | jq -c --arg e "$2" '. + [$e]') || return 1
+				shift 2
+				;;
+			--claim | --rationale)
 				case "$1" in
-					--justification) justification="${2:-}"; justification_given=1 ;;
 					--claim) claim="${2:-}"; claim_given=1 ;;
 					--rationale) rationale="${2:-}"; rationale_given=1 ;;
 				esac
@@ -546,13 +569,6 @@ librarian_cli_lessons_confirm() {
 				fi
 				;;
 			--*)
-				# An unrecognized flag must never fall through to the cwd
-				# bucket below: a typo'd --justifcation would otherwise be
-				# swallowed here, its value would land as a plain positional
-				# (misread as cwd, then overwritten by the real trailing
-				# path), and the lesson would confirm with an empty
-				# justification and no diagnostic — a persisted wrong state
-				# this CLI has no verb to undo.
 				printf 'unknown option: %s\n' "$1" >&2
 				return 1
 				;;
@@ -563,18 +579,8 @@ librarian_cli_lessons_confirm() {
 		esac
 	done
 
-	# A justification that is blank after trimming whitespace is refused
-	# outright rather than silently treated as "no justification supplied" —
-	# the validator's minLength: 1 counts whitespace, so passing it through
-	# would flip scope to version_independent on content nobody actually
-	# wrote.
-	if [[ "$justification_given" -eq 1 ]] && [[ "$justification" =~ ^[[:space:]]*$ ]]; then
-		printf 'justification is blank after trimming whitespace; omit --justification instead of passing an empty value.\n' >&2
-		return 1
-	fi
-	# The same holds for an edit: a blank --claim or --rationale would either
-	# fail the validator or, worse, be read downstream as "no edit" while the
-	# caller believes the text was replaced.
+	# A blank edit would either fail the validator or be read downstream as
+	# "no edit" while the caller believes the text was replaced.
 	if [[ "$claim_given" -eq 1 ]] && [[ "$claim" =~ ^[[:space:]]*$ ]]; then
 		printf 'claim is blank after trimming whitespace; omit --claim to keep the transform'"'"'s claim.\n' >&2
 		return 1
@@ -588,9 +594,9 @@ librarian_cli_lessons_confirm() {
 	_librarian_cli_project_key key "$cwd"
 	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
 
-	librarian_lesson_confirm "$key" "$lesson_id" "$visibility" "$justification" human \
+	librarian_lesson_nominate "$key" "$lesson_id" "$visibility" "$versions" "$topics" \
 		"$claim" "$rationale" || return 1
-	printf 'Confirmed %s at %s visibility.\n' "$lesson_id" "$visibility"
+	printf 'Nominated %s at %s visibility.\n' "$lesson_id" "$visibility"
 }
 
 librarian_cli_lessons_pass() {
@@ -600,7 +606,7 @@ librarian_cli_lessons_pass() {
 	[[ -z "$lesson_id" ]] && { printf 'usage: librarian_cli lessons pass <lesson_id> [reason]\n'; return 1; }
 
 	# reason and cwd are positional, not flags — but a flag-shaped token here
-	# is almost always a typo for confirm's `--justification` (the likeliest
+	# is almost always a typo for nominate's flags (the likeliest
 	# guess is `--reason`). Reject it rather than silently accepting it as
 	# the literal reason: librarian_lesson_pass writes to the append-only
 	# passed.jsonl ledger with no CLI verb to correct a bad line afterward.
@@ -619,10 +625,10 @@ librarian_cli_lessons_pass() {
 	printf 'Passed on %s.\n' "$lesson_id"
 }
 
-librarian_cli_lessons_unconfirm() {
+librarian_cli_lessons_withdraw() {
 	local lesson_id="${1:-}"
 	local cwd="${2:-}"
-	[[ -z "$lesson_id" ]] && { printf 'usage: librarian_cli lessons unconfirm <lesson_id>\n'; return 1; }
+	[[ -z "$lesson_id" ]] && { printf 'usage: librarian_cli lessons withdraw <lesson_id>\n'; return 1; }
 
 	# Reject a flag-shaped token rather than treating it as cwd. The sibling
 	# verbs already do this; a stray flag absorbed as a path resolves to the
@@ -633,7 +639,7 @@ librarian_cli_lessons_unconfirm() {
 	# guard is a diagnostic, not a write guard: it swaps that generic "No
 	# project key resolvable" for "unknown option: --force" so the caller
 	# isn't sent hunting a path problem they don't have. Keep it for that
-	# reason even though it looks redundant next to confirm's and pass's.
+	# reason even though it looks redundant next to nominate's and pass's.
 	case "$cwd" in
 		--*) printf 'unknown option: %s\n' "$cwd" >&2; return 1 ;;
 	esac
@@ -643,7 +649,7 @@ librarian_cli_lessons_unconfirm() {
 	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
 
 	# Read the status before the call so the message can tell "took back a
-	# confirmation" apart from "it was already pending". librarian_lesson_unconfirm
+	# nomination" apart from "it was already pending". librarian_lesson_unconfirm
 	# returns 0 for both by design — 0 means "the lesson is pending now" — and
 	# keeping that contract single-valued is what lets callers stay simple, so
 	# the distinction is made here rather than by widening the return.
@@ -657,9 +663,9 @@ librarian_cli_lessons_unconfirm() {
 
 	librarian_lesson_unconfirm "$key" "$lesson_id" || return 1
 	if [[ "$prior_status" == "pending" ]]; then
-		printf 'Lesson %s was already pending; nothing to take back.\n' "$lesson_id"
+		printf 'Lesson %s was already pending; nothing to withdraw.\n' "$lesson_id"
 	else
-		printf 'Unconfirmed %s; it is pending again.\n' "$lesson_id"
+		printf 'Withdrew %s; it is pending again.\n' "$lesson_id"
 	fi
 }
 
@@ -838,7 +844,7 @@ librarian_cli_lessons_status() {
 	local awaiting
 	awaiting=$(librarian_lesson_list_awaiting_promotion "$key" | grep -c .)
 
-	printf 'lessons pending: %s, confirmed: %s, approved: %s, rejected: %s, declined: %s, awaiting promotion: %s\n' \
+	printf 'lessons pending: %s, nominated: %s, approved: %s, rejected: %s, declined: %s, awaiting promotion: %s\n' \
 		"${counts[0]}" "${counts[1]}" "${counts[2]}" "${counts[3]}" "${counts[4]}" "$awaiting"
 }
 
@@ -1097,9 +1103,9 @@ librarian_cli_lessons() {
 	case "$verb" in
 		list) librarian_cli_lessons_list "$@" ;;
 		show) librarian_cli_lessons_show "$@" ;;
-		confirm) librarian_cli_lessons_confirm "$@" ;;
+		nominate) librarian_cli_lessons_nominate "$@" ;;
 		pass) librarian_cli_lessons_pass "$@" ;;
-		unconfirm) librarian_cli_lessons_unconfirm "$@" ;;
+		withdraw) librarian_cli_lessons_withdraw "$@" ;;
 		judge) librarian_cli_lessons_judge "$@" ;;
 		promote) librarian_cli_lessons_promote "$@" ;;
 		reconsider) librarian_cli_lessons_reconsider "$@" ;;

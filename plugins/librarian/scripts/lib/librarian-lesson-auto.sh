@@ -441,6 +441,13 @@ librarian_lesson_auto_judge_prompt() {
 			framing='' ;;
 	esac
 
+	# A version a person supplied was not read from the project; the judges
+	# weigh it as that person's report, not as evidence.
+	if printf '%s' "$candidate" | jq -e \
+		'[(.evidence.observed_on? // {})[]? | select(.source == "person")] | length > 0' >/dev/null 2>&1; then
+		framing="${framing} Entries whose observed_on source is \"person\" were not read from the project: the person who nominated the lesson supplied them. Judge them as that person's report."
+	fi
+
 	# observed_on is what lets a judge check a range against the version it was
 	# derived from; unresolved names what the scope leaves out.
 	printf '%s\n%s\n\n%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n' \

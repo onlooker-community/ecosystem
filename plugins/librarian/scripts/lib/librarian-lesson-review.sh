@@ -148,7 +148,7 @@ _librarian_lesson_valid_visibility() {
 # who catches a factual error in them otherwise has nowhere to fix it: the
 # jury judges the text as written and fails it on grounding. Only a human may
 # edit — the unattended path's text is what ADR-004's review of lesson_auto
-# measures. The edit is snapshotted like a justification, so unconfirm puts
+# measures. The edit is snapshotted like a justification, so withdraw puts
 # the transform's text back, and .confirm_edits names the fields changed so a
 # reviewer can tell an edited lesson from one the transform wrote alone.
 librarian_lesson_confirm() {
@@ -212,9 +212,9 @@ librarian_lesson_confirm() {
 		return 1
 	fi
 
-	# Snapshot the candidate before the rewrite, so unconfirm can put it back.
+	# Snapshot the candidate before the rewrite, so withdraw can put it back.
 	# Only when we actually rewrite: a plain confirm never touches .candidate,
-	# so a snapshot there would be dead weight that unconfirm has to reason
+	# so a snapshot there would be dead weight that withdraw has to reason
 	# about. Absence of the field means "nothing was mutated".
 	local candidate_before="" edited_fields="[]"
 	if [[ -n "$justification" || -n "$new_claim" || -n "$new_rationale" ]]; then
@@ -320,10 +320,10 @@ _librarian_lesson_confirm_write() {
 	else
 		# No rewrite happened, so there is nothing to snapshot — and any field
 		# already on the proposal is stale by definition. Deleting it holds the
-		# invariant unconfirm relies on ("absence means the candidate was never
+		# invariant withdraw relies on ("absence means the candidate was never
 		# mutated") from both ends: without this, a proposal that arrives
 		# carrying the field keeps it through a plain confirm, and the next
-		# unconfirm silently replaces .candidate with a snapshot describing a
+		# withdraw silently replaces .candidate with a snapshot describing a
 		# rewrite this confirm never performed.
 		updated=$(printf '%s' "$proposal" | jq \
 			--arg v "$visibility" --arg t "$now" --arg ab "$asserted_by" --argjson c "$candidate" \
@@ -336,6 +336,118 @@ _librarian_lesson_confirm_write() {
 	librarian_lesson_write_atomic "$path" "$updated"
 }
 
+# Nominate a candidate for the attended jury (D7). Replaces a person's
+# confirm: there is no justification to write, because nothing here asserts
+# version independence. The scope is the one D4 and D5 derive from what was
+# observed, and an unresolved entry must be settled first (D6), either with a
+# version the person supplies or by moving the entry to topics, which is
+# where a concept the transform misfiled as a tool belongs (D3).
+#
+# A person's version is recorded as source "person" and only for an entry no
+# source could read: an observed version is evidence, and a person
+# overriding it would turn evidence back into a claim.
+#
+# Usage: librarian_lesson_nominate <key> <lesson_id> <visibility> <versions_json> <topics_json> [claim] [rationale]
+librarian_lesson_nominate() {
+	local key="$1" lesson_id="$2" visibility="${3:-}"
+	local versions="${4:-}" topics="${5:-}" new_claim="${6:-}" new_rationale="${7:-}"
+	[[ -z "$key" || -z "$lesson_id" ]] && return 1
+	[[ -z "$versions" ]] && versions='{}'
+	[[ -z "$topics" ]] && topics='[]'
+
+	_librarian_lesson_valid_visibility "$visibility" || {
+		printf 'visibility must be one of: private, org, public\n' >&2
+		return 1
+	}
+
+	local path
+	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
+	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id" >&2; return 1; }
+
+	local proposal candidate
+	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
+	candidate=$(printf '%s' "$proposal" | jq -c '.candidate' 2>/dev/null) || return 1
+
+	# A stack nothing has read yet has no evidence to derive a scope from.
+	if printf '%s' "$candidate" | jq -e \
+		'(.applies_to.stack | length) > 0 and ((.evidence.observed_on | type) != "object")' >/dev/null 2>&1; then
+		printf 'Lesson %s has never had its versions read; run `lessons reobserve %s` first.\n' "$lesson_id" "$lesson_id" >&2
+		return 1
+	fi
+
+	# Each request must name a stack entry, and a version only an unresolved one.
+	local bad
+	bad=$(printf '%s' "$candidate" | jq -r --argjson v "$versions" --argjson t "$topics" '
+		(.applies_to.stack) as $s
+		| ((.evidence.observed_on // {}) | keys) as $o
+		| ([$t[] | select(IN($s[]) | not) | "\(.) is not in the stack"]
+		   + [$v | keys[] | select(IN($s[]) | not) | "\(.) is not in the stack"]
+		   + [$v | keys[] | select(IN($o[])) | "\(.) was read by Observe; its version is evidence and is not replaced"]
+		   + [$v | keys[] | select(IN($t[])) | "\(.) cannot both get a version and move to topics"]
+		   + [$v | to_entries[] | select((.value | type) != "string" or (.value | test("^\\s*$"))) | "\(.key) has a blank version"])
+		| .[]') || return 1
+	if [[ -n "$bad" ]]; then
+		printf '%s\n' "$bad" >&2
+		return 1
+	fi
+
+	# Keys are added only when there is something to put in them, so a plain
+	# nominate leaves the candidate byte-for-byte what was stored.
+	local before="$candidate" edited='[]'
+	candidate=$(printf '%s' "$candidate" | jq -c --argjson v "$versions" --argjson t "$topics" '
+		.applies_to.stack -= $t
+		| (if ($t | length) > 0 then .applies_to.topics = (((.applies_to.topics // []) + $t) | unique) else . end)
+		| (if has("evidence") and (($t | length) > 0 or ($v | length) > 0) then
+			.evidence.observed_on = ((.evidence.observed_on // {})
+				| with_entries(select(.key | IN($t[]) | not))
+				+ ($v | with_entries(.value = {version: .value, source: "person", basis: "machine"})))
+		   else . end)
+		| (if (.evidence | has("unresolved")) then
+			.evidence.unresolved = [.evidence.unresolved[] | select(IN($t[]) | not) | select(IN($v | keys[]) | not)]
+		   else . end)') || return 1
+
+	local left
+	left=$(printf '%s' "$candidate" | jq -r '(.evidence.unresolved // []) | join(", ")')
+	if [[ -n "$left" ]]; then
+		printf 'No source could read a version for: %s. Give each one with --version ENTRY=VERSION, or move it to topics with --topic ENTRY if it is a concept rather than a tool.\n' "$left" >&2
+		return 1
+	fi
+
+	local stack observation scope
+	stack=$(printf '%s' "$candidate" | jq -c '.applies_to.stack')
+	observation=$(printf '%s' "$candidate" | jq -c '{observed_on: (.evidence.observed_on // {}), unresolved: (.evidence.unresolved // [])}')
+	scope=$(librarian_lesson_scope_from_observation "$stack" "$observation")
+	if printf '%s' "$scope" | jq -e '.kind == "unscoped"' >/dev/null 2>&1; then
+		printf 'No version in this lesson gives a range: a date or other non-semver version is kept as evidence but cannot scope it (D4). Give an X.Y version with --version, or move the entry to topics with --topic.\n' >&2
+		return 1
+	fi
+	candidate=$(printf '%s' "$candidate" | jq -c --argjson sc "$scope" '.applies_to.scope = $sc') || return 1
+
+	if [[ -n "$new_claim" || -n "$new_rationale" ]]; then
+		candidate=$(printf '%s' "$candidate" | jq -c --arg c "$new_claim" --arg r "$new_rationale" '
+			(if $c != "" then .claim = $c else . end)
+			| (if $r != "" then .rationale = $r else . end)') || return 1
+	fi
+
+	edited=$(jq -cn --argjson a "$before" --argjson b "$candidate" '
+		[ (if $a.claim != $b.claim then "claim" else empty end),
+		  (if $a.rationale != $b.rationale then "rationale" else empty end),
+		  (if $a.applies_to.stack != $b.applies_to.stack then "stack" else empty end),
+		  (if ($a.evidence.observed_on // {}) != ($b.evidence.observed_on // {}) then "observed_on" else empty end) ]')
+	# Compared as values, not text: a re-derived scope can reorder keys
+	# without changing anything.
+	local candidate_before=""
+	jq -en --argjson a "$before" --argjson b "$candidate" '$a == $b' >/dev/null 2>&1 \
+		|| candidate_before="$before"
+
+	librarian_lesson_validate_confirmed "$candidate" 2>/dev/null || {
+		printf 'Candidate does not validate; not nominated.\n' >&2
+		return 1
+	}
+	_librarian_lesson_confirm_write "$path" "$proposal" "$lesson_id" "$visibility" human \
+		"$candidate" "$candidate_before" "$edited"
+}
+
 # Hold a pending candidate against the unattended stage (ONL-112).
 #
 # The stage auto-confirms every parked pending candidate it finds, so a
@@ -344,11 +456,11 @@ _librarian_lesson_confirm_write() {
 # It names the verb so `lessons show` can say why the candidate is waiting.
 # A human confirm clears it; pass is terminal and needs nothing.
 #
-# Usage: librarian_lesson_hold <key> <lesson_id> <defer|unconfirm>
+# Usage: librarian_lesson_hold <key> <lesson_id> <defer|withdraw>
 librarian_lesson_hold() {
 	local key="$1" lesson_id="$2" by="${3:-}"
 	[[ -z "$key" || -z "$lesson_id" ]] && return 1
-	case "$by" in defer | unconfirm) ;; *) return 1 ;; esac
+	case "$by" in defer | withdraw) ;; *) return 1 ;; esac
 
 	local path
 	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
@@ -358,7 +470,7 @@ librarian_lesson_hold() {
 	current_status=$(jq -r '.status // ""' "$path" 2>/dev/null)
 	if [[ "$current_status" != "pending" ]]; then
 		if [[ "$current_status" == "confirmed" ]]; then
-			printf 'Lesson %s is confirmed, not pending; unconfirm takes it back and holds it.\n' "$lesson_id" >&2
+			printf 'Lesson %s is confirmed, not pending; withdraw takes it back and holds it.\n' "$lesson_id" >&2
 		else
 			printf 'Lesson %s is %s, not pending; there is nothing to hold.\n' "$lesson_id" "${current_status:-unreadable}" >&2
 		fi
@@ -372,7 +484,7 @@ librarian_lesson_hold() {
 	librarian_lesson_write_atomic "$path" "$updated"
 }
 
-# Take back a confirmation, before the jury has seen the lesson.
+# Withdraw a nomination, before the jury has seen the lesson.
 #
 # `confirmed` is otherwise terminal: confirm refuses a differing repeat and
 # pass refuses a confirmed lesson. Those guards are correct — they are what
@@ -409,7 +521,7 @@ librarian_lesson_unconfirm() {
 			# Passing is a different decision with its own durable record.
 			# Silently moving it back to pending would leave passed.jsonl
 			# asserting a decision the proposal contradicts.
-			printf 'Lesson %s was passed on, not confirmed; unconfirm does not undo that.\n' "$lesson_id" >&2
+			printf 'Lesson %s was passed on, not confirmed; withdraw does not undo that.\n' "$lesson_id" >&2
 			return 1
 			;;
 		*)
@@ -425,7 +537,7 @@ librarian_lesson_unconfirm() {
 	# state too — a pending proposal never carries it — and so is
 	# .confirm_edits, which describes an edit the restored candidate no longer
 	# has. Both come off here for the same reason: leaving either behind would
-	# make a pending lesson reached only through unconfirm indistinguishable
+	# make a pending lesson reached only through withdraw indistinguishable
 	# from one that was always pending.
 	local updated
 	local now
@@ -434,7 +546,7 @@ librarian_lesson_unconfirm() {
 		(if has("candidate_before_confirm") then .candidate = .candidate_before_confirm else . end)
 		| del(.candidate_before_confirm, .confirm_edits, .visibility, .confirmed_at, .asserted_by)
 		| .status = "pending"
-		| .auto_hold = {by: "unconfirm", at: $t}
+		| .auto_hold = {by: "withdraw", at: $t}
 	' "$path" 2>/dev/null) || return 1
 	[[ -z "$updated" || "$updated" == "null" ]] && return 1
 	librarian_lesson_write_atomic "$path" "$updated"
