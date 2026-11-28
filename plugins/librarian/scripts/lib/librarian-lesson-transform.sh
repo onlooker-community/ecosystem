@@ -337,25 +337,11 @@ librarian_lesson_transform_one() {
 		return 0
 	fi
 
-	# Versions are read, not asked for (D2). Observe prints nothing when node
-	# is missing or an argument is, and then every entry is unresolved: the
-	# candidate stays local rather than failing (D6). A stack that is still
-	# malformed here skips this and is declined by validation below.
-	local stack observation scope
+	# Versions are read, not asked for (D2). A stack that is still malformed
+	# here skips this and is declined by validation below.
 	if printf '%s' "$candidate" | jq -e '.applies_to.stack | type == "array"' >/dev/null 2>&1 \
 		&& printf '%s' "$candidate" | jq -e '.applies_to.stack | all(.[]; type == "string" and length > 0)' >/dev/null 2>&1; then
-		stack=$(printf '%s' "$candidate" | jq -c '.applies_to.stack')
-		observation=$(librarian_lesson_observe "$project_key" "$created_at" "$stack")
-		printf '%s' "$observation" \
-			| jq -e '(.observed_on | type == "object") and (.unresolved | type == "array")' >/dev/null 2>&1 \
-			|| observation=$(jq -cn --argjson s "$stack" '{observed_on: {}, unresolved: $s}')
-		scope=$(librarian_lesson_scope_from_observation "$stack" "$observation")
-		candidate=$(printf '%s' "$candidate" | jq -c \
-			--argjson o "$observation" --argjson sc "$scope" \
-			'.evidence.observed_on = $o.observed_on
-			 | .evidence.unresolved = [$o.unresolved[]? | strings]
-			 | .applies_to.scope = $sc') || candidate=""
-
+		candidate=$(librarian_lesson_apply_observation "$candidate") || candidate=""
 		if [[ -z "$candidate" ]]; then
 			librarian_lesson_append_declined "$key" "$artifact_id" "transform_invalid"
 			printf 'declined:transform_invalid'

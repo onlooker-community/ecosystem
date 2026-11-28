@@ -1,6 +1,6 @@
 ---
 name: librarian
-description: Review the librarian's pending memory promotion proposals and lesson candidates queued from past sessions. Walk pending entries with the user one at a time, surfacing provenance and conflict state, and route each to accept (writes the typed memory file and updates MEMORY.md), reject (writes a body-hash tombstone so the same content won't re-propose), or defer (leave in the queue). Lesson candidates route separately to confirm (with a visibility), pass, or defer, with unconfirm to take back a confirmation before the jury sees it. Use when the user types `/librarian`, `/librarian review`, `/librarian triage`, `/librarian status`, `/librarian list`, `/librarian lessons`, `/librarian lessons review`, `/librarian lessons judge`, or `/librarian lessons promote <id>`, or asks to review librarian proposals or lesson candidates.
+description: Review the librarian's pending memory promotion proposals and lesson candidates queued from past sessions. Walk pending entries with the user one at a time, surfacing provenance and conflict state, and route each to accept (writes the typed memory file and updates MEMORY.md), reject (writes a body-hash tombstone so the same content won't re-propose), or defer (leave in the queue). Lesson candidates route separately to nominate (with a visibility), keep local (as a typed memory), pass, or defer, with withdraw to take back a nomination before the jury sees it. Use when the user types `/librarian`, `/librarian review`, `/librarian triage`, `/librarian status`, `/librarian list`, `/librarian lessons`, `/librarian lessons review`, `/librarian lessons judge`, or `/librarian lessons promote <id>`, or asks to review librarian proposals or lesson candidates.
 ---
 
 # Librarian: Promotion Queue Review
@@ -9,7 +9,7 @@ You are operating the **Librarian** review surface — the user-facing control f
 
 Auto-promotion of MEMORY.md proposals is intentionally off, full stop — nothing in this skill or the worker ever writes to `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<encoded>/memory/` unattended. Librarian queues proposals; the user (with your help) confirms each one. Every accept writes a real file there, so every accept matters.
 
-Lessons are a separate queue with a separate default. By default this walk is also how a lesson gets confirmed and judged — nobody moves without you. But when a project turns on `lesson_auto.enabled`, the detached worker (never this skill) may itself assert a parked candidate's version-independence and dispatch its jury, with no human present — see ADR-004. That path never touches MEMORY.md, never bypasses this walk's `pass`/`veto` verbs, and only ever produces a *held* lesson behind a veto window (`/librarian lessons queue`, `/librarian lessons veto`) — but it is real auto-promotion of a lesson's scope assertion, and the sentence above about memory proposals must not be read as also covering it.
+Lessons are a separate queue with a separate default. By default this walk is also how a lesson gets nominated and judged — nobody moves without you. But when a project turns on `lesson_auto.enabled`, the detached worker (never this skill) may itself assert a parked candidate's version-independence and dispatch its jury, with no human present — see ADR-004. That path never touches MEMORY.md, never bypasses this walk's `pass`/`veto` verbs, and only ever produces a *held* lesson behind a veto window (`/librarian lessons queue`, `/librarian lessons veto`) — but it is real auto-promotion of a lesson's scope assertion, and the sentence above about memory proposals must not be read as also covering it.
 
 ## Parse the request
 
@@ -20,8 +20,8 @@ Read the user's argument after `/librarian`:
 - `status` → print one-line counts and stop
 - a proposal id (starts with a ULID-shaped string) → jump straight to **show** for that id
 - `lessons`, `lessons review` → **walk the lesson queue** (see below)
-- `lessons list` / `lessons status` → print and stop (`lessons list --confirmed` lists confirmed lessons instead of pending ones)
-- `lessons judge` → **run the jury over confirmed candidates** (see below)
+- `lessons list` / `lessons status` → print and stop (`lessons list --nominated` lists nominated lessons instead of pending ones)
+- `lessons judge` → **run the jury over nominated candidates** (see below)
 - `lessons queue` → print held lessons and stop
 - `lessons veto <id> [reason]` → kill a held lesson before it ships
 - `lessons promote <id>` → run `librarian_cli lessons promote <id>` once, report its output, and stop. This is how a lesson judged but not promoted gets its pool entry or declined row; the SessionStart line names this verb when one is stranded
@@ -49,15 +49,19 @@ source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-storage.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-storage.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-validate.sh"
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-observe.sh"
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-scope.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-review.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-rubric.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-judge.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-author-key.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-lesson-promote.sh"
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-classifier.sh"
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-ulid.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
 
 # action is one of: list | show <id> | accept <id> | reject <id> [reason] | defer <id> | status
-# or: lessons <list [--confirmed]|show <id>|confirm <id> <visibility> [--justification TEXT] [--claim TEXT] [--rationale TEXT]|pass <id> [reason]|unconfirm <id>|defer <id>|status>
+# or: lessons <list [--nominated]|show <id>|nominate <id> <visibility> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT]|keep-local <id> [type] [--title TEXT]|pass <id> [reason]|withdraw <id>|defer <id>|reobserve <id|--all>|status>
 librarian_cli "<action>" "<args...>"
 ```
 
@@ -82,38 +86,43 @@ For `list` and `status`, just call `librarian_cli <action>` once and render the 
 
 ## The lesson walkthrough
 
-Lesson candidates are a separate queue from memory proposals — confirming one is a step toward publishing beyond this machine, not writing a local file, so it gets its own walk rather than folding into the loop above.
+Lesson candidates are a separate queue from memory proposals. Nominating one is a step toward publishing beyond this machine, and keeping one local writes a memory, so lessons get their own walk rather than folding into the loop above.
+
+Before the walk, if many rows in `librarian_cli lessons list` say `needs versions`, or the queue predates this release, offer `librarian_cli lessons reobserve --all` first. It costs nothing (no model call) and re-reads every pending candidate's versions from the project.
 
 For `lessons` / `lessons review` (default for the `lessons` route), loop:
 
 1. Call `librarian_cli lessons list`. If the output says `No pending lessons.`, tell the user the queue is clear and stop.
 2. Take the first pending id. Call `librarian_cli lessons show <id>` to render it.
-3. Present the candidate to the user in plain English, showing: `claim`, `rationale`, `evidence.resolution`, `applies_to.stack`, `scope.versions` (or the scope kind if unversioned), and the source artifact id. If `show` prints a `refused:` line, the unattended path was asked to justify this candidate as version-independent and declined. Show the user that reason verbatim, as the model's objection rather than a verdict: it is why the candidate is still waiting for them, and they may disagree with it. `(no reason given)` means the model refused without saying why. A refused candidate only waits here when the project sets `lesson_auto.on_refusal` to `hold`; under the default, `decline`, the unattended path declines it instead. If `show` prints a `held:` line, the user deferred or unconfirmed this candidate earlier; say so, since it is why the unattended path has not touched it. If `show` prints an `unresolved:` line (and `list` marks the row "unresolved"), tell the user which stack entries it names: no source could read a version for them, so the candidate's scope does not cover them. The unattended path never confirms such a candidate (D6), so the user is its only way out; it waits here until they confirm, pass or defer it.
-4. Ask the user how to route it: **confirm** (with a visibility), **pass** (optionally with a reason), or **defer**.
+3. Present the candidate to the user in plain English, showing: `claim`, `rationale`, `evidence.resolution`, `applies_to.stack`, `scope.versions` (or the scope kind if unversioned), and the source artifact id. If `show` prints a `refused:` line, it only explains why an old candidate waited: an earlier unattended path declined to argue it was version-independent. Nothing now asks the user to answer that objection. If `show` prints a `held:` line, the user deferred or withdrew this candidate earlier; say so, since it is why the unattended path has not touched it. If `show` prints an `unresolved:` line (and `list` marks the row "unresolved"), tell the user which stack entries it names: no source could read a version for them, so the candidate's scope does not cover them. The unattended path never confirms such a candidate (D6), so the user is its only way out; it waits here until they nominate, keep local, pass or defer it. A `supplied:` line is a version a person gave at an earlier nominate, not one read from the project.
+4. Ask the user how to route it:
+   - **nominate** (with a visibility): send it to the jury, toward sharing beyond this project.
+   - **keep local** (with a memory type, default `project`): make it a memory in this project only.
+   - **pass** (optionally with a reason): decline it for good.
+   - **defer**: leave it queued.
 5. Route the answer:
-   - **confirm** → `librarian_cli lessons confirm <id> <visibility> [--justification TEXT]`. Confirming **requires** a visibility (`private`, `org`, or `public`) — never call confirm without one. `--justification` rewrites the scope to `version_independent` and requires `org` or `public` visibility: a `private` lesson runs no jury, so its justification would go unchecked. If the user wants version-independence at `private`, tell them why it's refused rather than silently dropping the justification.
-   - **A parked candidate** (`show` reports `scope: {"kind":"unscoped"}`, and `list` marks the row "needs scope") has no version scope at all: the transform could not bind one and left it to the user. Confirming it **requires** a justification — why the lesson holds regardless of version — and therefore `org` or `public`, because a `private` lesson runs no jury and the justification would go unchecked. Do not offer `private` for one. Ask for the justification in the user's own words and never write it for them: it is the assertion a jury will judge, and inventing it puts words in their mouth that leave this machine.
-   - **A no-tool candidate** (`scope: {"kind":"no_stack"}`, empty `stack`) names no tool, so it has no version to scope and needs no justification. Confirm it at any visibility, without `--justification`: confirm refuses one for a candidate with no version to justify.
-   - **A wrong claim or rationale** can be corrected at confirm with `--claim TEXT` and `--rationale TEXT`, on top of any visibility or justification. The transform writes both from the source artifact, and the jury judges them as written: a factual error the user has already caught otherwise fails the lesson on grounding even when their justification is right (ONL-307). If you or the user spot such an error, point it out and offer the flags. The replacement text follows the justification's rule: it is the user's own words, never yours, because the jury judges it and it leaves this machine with the lesson. Only the replaced field changes. `unconfirm` puts the transform's text back, and `show` prints an `edited:` line naming the fields a person changed.
+   - **nominate** → `librarian_cli lessons nominate <id> <visibility>`. Nominating **requires** a visibility (`private`, `org`, or `public`); never call nominate without one. If `show` lists `unresolved:` entries, ask the user about each one before calling: is it a tool with a version they know (`--version ENTRY=VERSION`, in their words, never guessed), or a concept that belongs in topics (`--topic ENTRY`)? A date or other non-semver version is kept as evidence but gives no range. If every entry is like that, nominate refuses, and keep local is likely the better fit. If nominate says the versions were never read, run `librarian_cli lessons reobserve <id>` and show the candidate again.
+   - **A wrong claim or rationale** can be corrected at nominate with `--claim TEXT` and `--rationale TEXT`, on top of the visibility and any versions or topics. The transform writes both from the source artifact, and the jury judges them as written: a factual error the user has already caught otherwise fails the lesson on grounding (ONL-307). If you or the user spot such an error, point it out and offer the flags. The replacement text is the user's own words, never yours, because the jury judges it and it leaves this machine with the lesson. Only the replaced field changes. `withdraw` puts the transform's text back, and `show` prints an `edited:` line naming the fields a person changed.
+   - **keep local** → `librarian_cli lessons keep-local <id> <type> [--title TEXT]`. Ask for the type (`user`, `feedback`, `project`, or `reference`; default `project`). Offer `--title` when the claim is long, since the claim is the default title. It writes the memory file at once, so treat it like accepting a memory proposal: the user says yes first.
    - **pass** → `librarian_cli lessons pass <id> "<reason>"`. The reason is optional.
    - **defer** → `librarian_cli lessons defer <id>`. The candidate stays pending; mention it'll resurface next session, and that the unattended path will leave it alone until they decide.
 6. After each routed decision, fetch the next pending id and repeat. When `list` returns no rows, finish with `librarian_cli lessons status` so the user sees the final count.
 
-A confirm made at the wrong visibility isn't stuck that way — `librarian_cli lessons unconfirm <id>` takes it back, returning the lesson to pending so the user can confirm it again at the right visibility. It only works on a `confirmed` lesson: a `passed` lesson stays passed, because that decision already has its own record and unconfirm won't touch it.
+A nomination made at the wrong visibility isn't stuck that way. `librarian_cli lessons withdraw <id>` takes it back, returning the lesson to pending so the user can nominate it again at the right visibility. It only works on a nominated lesson: a `passed` lesson stays passed, because that decision already has its own record and withdraw won't touch it.
 
-**Which decisions hold when the unattended path is on.** With `lesson_auto.enabled`, a scan can confirm a parked candidate on a model's justification, and a versioned or no-tool candidate with no justification at all. It leaves behind any candidate carrying an `unresolved:` entry, a stack entry no source could version: it never confirms one (D6), whatever its scope, so those wait for the user indefinitely. `defer` and `unconfirm` both hold a candidate against that: it stays pending for the user and the unattended path skips it. A later `confirm` by the user clears the hold. `pass` is the durable "never share this". A held candidate is still the user's to decide; nothing releases it automatically.
+**Which decisions hold when the unattended path is on.** With `lesson_auto.enabled`, a scan can still confirm a versioned or no-tool candidate whose entries all resolved (the justify path is retired in a later release). It leaves behind any candidate carrying an `unresolved:` entry, a stack entry no source could version: it never confirms one (D6), whatever its scope, so those wait for the user indefinitely. `defer` and `withdraw` both hold a candidate against that: it stays pending for the user and the unattended path skips it. A later `nominate` by the user clears the hold. `pass` is the durable "never share this". A held candidate is still the user's to decide; nothing releases it automatically.
 
-Finding the lesson is its own step, because `lessons list` shows only the pending queue and a confirmed lesson is by definition not in it. The user regretting a confirm is usually back in a later session with the claim in mind and no id, so start from `librarian_cli lessons list --confirmed`, which prints the same `<id>  <claim>` rows for everything confirmed and not yet judged. Then `librarian_cli lessons show <id>` — its `visibility` line is what tells you which tier the lesson currently sits at, and whether unconfirming is what the user actually wants.
+Finding the lesson is its own step, because `lessons list` shows only the pending queue and a nominated lesson is by definition not in it. The user regretting a nomination is usually back in a later session with the claim in mind and no id, so start from `librarian_cli lessons list --nominated`, which prints the same `<id>  <claim>` rows for everything nominated and not yet judged. Then `librarian_cli lessons show <id>`. Its `visibility` line is what tells you which tier the lesson currently sits at, and whether withdrawing is what the user actually wants.
 
-For `lessons list`, `lessons list --confirmed`, and `lessons status`, just call `librarian_cli lessons <action>` once and render the output.
+For `lessons list`, `lessons list --nominated`, and `lessons status`, just call `librarian_cli lessons <action>` once and render the output.
 
-For `lessons judge`, run the jury over confirmed candidates:
+For `lessons judge`, run the jury over nominated candidates. A nominated lesson's status reads `confirmed`, on disk and in every command's output, so the status values below keep that word:
 
-1. Call `librarian_cli lessons list --confirmed --json`. Each row carries `id`,
+1. Call `librarian_cli lessons list --nominated --json`. Each row carries `id`,
    `visibility`, and the full `candidate`. If the array is empty, tell the user
    there is nothing awaiting judgment and stop.
 2. **Report the batch before spending anything.** Say how many candidates are
-   confirmed and how many are `public`, and ask whether to proceed. This is the
+   nominated and how many are `public`, and ask whether to proceed. This is the
    most expensive step in the pipeline. If the user declines, stop — nothing is
    written and every candidate stays `confirmed`.
 3. For each candidate, in order:
@@ -167,8 +176,8 @@ For `lessons judge`, run the jury over confirmed candidates:
    must never become a rejection — the artifact's watermark has already moved,
    so a false rejection buries a good lesson permanently.
 5. **Finish on `librarian_cli lessons status`, not on your own tally.** It
-   prints one line — pending, confirmed, approved, rejected, and **awaiting
-   promotion** — read from disk, so it is the same kind of authoritative close
+   prints one line — pending, nominated, approved, rejected, declined, kept
+   local, and **awaiting promotion** — read from disk, so it is the same kind of authoritative close
    the review walk ends on. Report those numbers as it gives them; a long batch
    is exactly where a running count kept in your head drifts.
 
@@ -192,5 +201,6 @@ criterion asks whether it is **true**.
 - **Do not edit MEMORY.md directly.** `accept` updates the index for you; hand-editing risks duplicate entries or stale links.
 - **Do not delete proposal files manually.** Reject (with a tombstone) is the cleanup path. Direct deletion would let the same body re-propose on the next scan.
 - **Conflict-state proposals deserve a careful read.** When `conflict_state` is `conflict_candidate` or `merge_candidate`, surface the conflict and the memory `conflict_with` names to the user before they decide. Often the right answer is reject (the existing memory is better) or accept-and-then-prune (you can mention that follow-up).
-- **Never confirm a lesson on the user's behalf without an explicit visibility.** Confirming commits a candidate toward leaving this machine — a decision separate from, and heavier than, accepting a memory proposal.
-- **In this skill, never dispatch judges without reporting the batch and getting the user's go-ahead first.** Judge dispatch is the most expensive step in the pipeline; report the confirmed and `public` counts and wait before spawning a single judge. This binds the skill agent, not the worker: with `lesson_auto.enabled` true, the detached worker dispatches judges on model-confirmed candidates with no go-ahead and no session present (ADR-004) — a compensating rubric, hold, and veto window stand in for the go-ahead this rule describes. If you see a candidate already judged when you walk in, that is expected on such a project, not a violation of this rule.
+- **Never nominate a lesson on the user's behalf without an explicit visibility.** Nominating commits a candidate toward leaving this machine — a decision separate from, and heavier than, accepting a memory proposal.
+- **Never keep a lesson local on the user's behalf.** It writes a memory file loaded into every future session.
+- **In this skill, never dispatch judges without reporting the batch and getting the user's go-ahead first.** Judge dispatch is the most expensive step in the pipeline; report the nominated and `public` counts and wait before spawning a single judge. This binds the skill agent, not the worker: with `lesson_auto.enabled` true, the detached worker dispatches judges on model-confirmed candidates with no go-ahead and no session present (ADR-004) — a compensating rubric, hold, and veto window stand in for the go-ahead this rule describes. If you see a candidate already judged when you walk in, that is expected on such a project, not a violation of this rule.

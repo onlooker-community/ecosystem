@@ -186,7 +186,7 @@ _proposal() { printf '%s' "${LESSONS_DIR}/proposals/$1.json"; }
 	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
 	run librarian_cli lessons defer "$id" "$PROJECT_REPO"
 	[ "$status" -eq 1 ] || return 1
-	[[ "$output" == *"unconfirm"* ]] || return 1
+	[[ "$output" == *"withdraw"* ]] || return 1
 	jq -e 'has("auto_hold") | not' "$(_proposal "$id")" >/dev/null
 }
 
@@ -196,12 +196,12 @@ _proposal() { printf '%s' "${LESSONS_DIR}/proposals/$1.json"; }
 	[[ "$output" == *"not found"* ]]
 }
 
-@test "unconfirm holds the candidate it returns to pending" {
+@test "withdraw holds the candidate it returns to pending" {
 	id=$(_seed_parked "c")
 	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
 	jq -e '.status == "confirmed" and .asserted_by == "model"' "$(_proposal "$id")" >/dev/null || return 1
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
-	jq -e '.status == "pending" and .auto_hold.by == "unconfirm"' "$(_proposal "$id")" >/dev/null || return 1
+	jq -e '.status == "pending" and .auto_hold.by == "withdraw"' "$(_proposal "$id")" >/dev/null || return 1
 	: >"$CALLS"
 	librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$(_calls)" = "0" ] || return 1

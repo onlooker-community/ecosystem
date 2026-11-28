@@ -711,6 +711,27 @@ STUB
 	[[ "$output" == *'the scope does not cover them): ["mystery"]'* ]]
 }
 
+@test "the judge prompt frames a person-supplied version as that person's report" {
+	_auto_setup
+	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
+	candidate=$(_candidate "$(_versioned)" | jq -c \
+		'.evidence.observed_on = {vite: {version: "5.4.21", source: "person", basis: "machine"}}')
+	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *'Entries whose observed_on source is "person" were not read from the project'* ]] || return 1
+	[[ "$output" == *"Judge them as that person's report."* ]]
+}
+
+@test "the judge prompt omits the person framing when every version was read" {
+	_auto_setup
+	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
+	candidate=$(_candidate "$(_versioned)" | jq -c \
+		'.evidence.observed_on = {vite: {version: "5.4.21", source: "lockfile", basis: "session_commit"}}')
+	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" != *"person who nominated"* ]]
+}
+
 @test "the judge prompt builder refuses missing arguments" {
 	_auto_setup
 	run librarian_lesson_auto_judge_prompt "" ""

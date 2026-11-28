@@ -2,7 +2,7 @@
   "source_repo": "https://github.com/onlooker-community/onlooker",
   "source_path": "packages/lesson-contract/schema/lesson.schema.json",
   "schema_version": 2,
-  "contract_version": "2.2.0",
+  "contract_version": "2.3.0",
   "extracted": ["properties.evidence", "properties.applies_to"],
   "local_schemas": {
     "lesson-applies-to-pending.local.schema.json": "Derived by scripts/lib/derive-pending-applies-to.mjs: the vendored applies_to with version_independent swapped for unscoped in the with_stack branch. Not upstream, and never hand-edited (ONL-107)."

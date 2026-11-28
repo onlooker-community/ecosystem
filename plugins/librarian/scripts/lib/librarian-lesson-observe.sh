@@ -20,3 +20,30 @@ librarian_lesson_observe() {
 	node "${_LIBRARIAN_LESSON_OBSERVE_DIR}/librarian-lesson-observe.mjs" \
 		"${ONLOOKER_DIR:-$HOME/.onlooker}" "$key" "$observed_at" "$stack" 2>/dev/null || true
 }
+
+# Read a candidate's stack versions from its project and derive its scope from
+# them (D2, D4, D5). Shared by the transform and by reobserve, so a pending
+# candidate re-read later gets exactly the scope a fresh transform would.
+# Needs librarian-lesson-scope.sh sourced. Observe printing nothing, or
+# printing a partial shape, makes every entry unresolved (D6).
+#
+# Usage: librarian_lesson_apply_observation <candidate_json>
+librarian_lesson_apply_observation() {
+	local candidate="${1:-}" stack project_key observed_at observation scope
+	printf '%s' "$candidate" | jq -e '
+		(.applies_to.stack | type == "array")
+		and (.applies_to.stack | all(.[]; type == "string" and length > 0))' >/dev/null 2>&1 \
+		|| return 1
+	stack=$(printf '%s' "$candidate" | jq -c '.applies_to.stack')
+	project_key=$(printf '%s' "$candidate" | jq -r '.evidence.project_key // ""')
+	observed_at=$(printf '%s' "$candidate" | jq -r '.evidence.observed_at // ""')
+	observation=$(librarian_lesson_observe "$project_key" "$observed_at" "$stack")
+	printf '%s' "$observation" \
+		| jq -e '(.observed_on | type == "object") and (.unresolved | type == "array")' >/dev/null 2>&1 \
+		|| observation=$(jq -cn --argjson s "$stack" '{observed_on: {}, unresolved: $s}')
+	scope=$(librarian_lesson_scope_from_observation "$stack" "$observation")
+	printf '%s' "$candidate" | jq -c --argjson o "$observation" --argjson sc "$scope" '
+		.evidence.observed_on = $o.observed_on
+		| .evidence.unresolved = [$o.unresolved[]? | strings]
+		| .applies_to.scope = $sc' 2>/dev/null
+}

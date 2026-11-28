@@ -90,6 +90,10 @@ _review_setup() {
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-lesson-storage.sh"
 	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-lesson-observe.sh"
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-lesson-scope.sh"
+	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-lesson-review.sh"
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-config.sh"
@@ -121,6 +125,16 @@ _seed_pending() {
 _seed_pending_unscoped() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
 		"$(_candidate "$(_unscoped)")" "01M3B87J7046SJE5BECNMP670K"
+}
+
+# Seeds one pending proposal Observe has already read, so nominate has a scope
+# to derive and changes nothing. Prints its id.
+_seed_observed() {
+	librarian_lesson_write_proposal "$PROJECT_KEY" \
+		"$(_candidate '{"kind":"versioned","versions":{"vite":">=5.4.21 <6"}}' | jq -c \
+			'.evidence.observed_on = {vite: {version: "5.4.21", source: "manifest", basis: "head"}}
+			 | .evidence.unresolved = []')" \
+		"01KZ45MKAM734ZS7JK24D2DK0R"
 }
 
 @test "list_pending returns an empty array when the queue is empty" {
@@ -478,7 +492,7 @@ _set_status() {
 	run librarian_cli lessons status "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"pending: 1"* ]] || return 1
-	[[ "$output" == *"confirmed: 1"* ]] || return 1
+	[[ "$output" == *"nominated: 1"* ]] || return 1
 	[[ "$output" == *"approved: 1"* ]] || return 1
 	[[ "$output" == *"rejected: 1"* ]]
 }
@@ -524,7 +538,7 @@ _set_status() {
 	run librarian_cli lessons status "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"pending: 0"* ]] || return 1
-	[[ "$output" == *"confirmed: 0"* ]] || return 1
+	[[ "$output" == *"nominated: 0"* ]] || return 1
 	[[ "$output" == *"approved: 0"* ]] || return 1
 	[[ "$output" == *"rejected: 0"* ]] || return 1
 	[[ "$output" == *"awaiting promotion: 0"* ]]
@@ -540,8 +554,8 @@ _set_status() {
 
 @test "lessons list --confirmed shows a confirmed lesson the pending list hides" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" public "$PROJECT_REPO" >/dev/null
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" public "$PROJECT_REPO" >/dev/null
 
 	run librarian_cli lessons list "$PROJECT_REPO"
 	[[ "$output" == *"No pending lessons."* ]] || return 1
@@ -574,8 +588,8 @@ _set_status() {
 
 @test "lessons show renders the visibility a confirmed lesson sits at" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" public "$PROJECT_REPO" >/dev/null
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" public "$PROJECT_REPO" >/dev/null
 	run librarian_cli lessons show "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"visibility:  public"* ]] || return 1
@@ -631,65 +645,47 @@ _set_status() {
 	[[ "$output" == *"claim:       ${claim}"* ]] || return 1
 }
 
-@test "lessons confirm requires a visibility argument" {
+@test "lessons nominate requires a visibility argument" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id"
 	[ "$status" -ne 0 ]
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "lessons confirm sets status and visibility" {
+@test "lessons nominate sets status and visibility" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" public "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" public "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
 	jq -e '.status == "confirmed" and .visibility == "public"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "lessons confirm treats a bare trailing positional as cwd, not justification" {
+@test "lessons nominate treats a bare trailing positional as cwd, not justification" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" org "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
 	jq -e '.status == "confirmed" and .candidate.applies_to.scope.kind == "versioned"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "lessons confirm threads --justification through to a version_independent rewrite" {
-	_cli_setup
+@test "a justification confirm still threads through to a version_independent rewrite" {
+	_review_setup
 	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --justification "git behavior is stable across versions." "$PROJECT_REPO"
+	run librarian_lesson_confirm "$PROJECT_KEY" "$id" org "git behavior is stable across versions." human
 	[ "$status" -eq 0 ]
 	jq -e '.candidate.applies_to.scope.kind == "version_independent"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "lessons confirm refuses a whitespace-only --justification instead of flipping scope" {
+@test "lessons nominate refuses an unknown flag instead of swallowing it" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --justification "   " "$PROJECT_REPO"
-	[ "$status" -ne 0 ]
-	jq -e '.status == "pending" and .candidate.applies_to.scope.kind == "versioned"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "lessons confirm refuses an unknown flag instead of swallowing it" {
-	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --foo "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" org --foo "$PROJECT_REPO"
 	[ "$status" -ne 0 ]
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "lessons confirm refuses a typo'd --justifcation instead of confirming with an empty justification" {
-	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --justifcation "reason" "$PROJECT_REPO"
-	[ "$status" -ne 0 ]
-	jq -e '.status == "pending" and .candidate.applies_to.scope.kind == "versioned"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
 @test "lessons pass marks it passed" {
@@ -813,7 +809,7 @@ _set_status() {
 	# Except for one field unconfirm adds on purpose: the hold that keeps the
 	# unattended stage from confirming it again (ONL-112). It is asserted
 	# rather than ignored, so this test still notices anything else changing.
-	jq -e '.auto_hold.by == "unconfirm"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
+	jq -e '.auto_hold.by == "withdraw"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
 	run diff <(jq -S . "$before") <(jq -S 'del(.auto_hold)' "${LESSONS_DIR}/proposals/${id}.json")
 	[ "$status" -eq 0 ]
 }
@@ -916,41 +912,41 @@ _set_status() {
 	[[ "$output" != *"MODEL WAS INVOKED"* ]] || return 1
 }
 
-@test "lessons unconfirm returns a confirmed lesson to pending" {
+@test "lessons withdraw returns a confirmed lesson to pending" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" public "$PROJECT_REPO" >/dev/null
-	run librarian_cli lessons unconfirm "$id" "$PROJECT_REPO"
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" public "$PROJECT_REPO" >/dev/null
+	run librarian_cli lessons withdraw "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
 	run jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json"
 	[ "$status" -eq 0 ]
 }
 
-@test "lessons unconfirm on a pending lesson does not claim it undid a confirmation" {
+@test "lessons withdraw on a pending lesson does not claim it undid a confirmation" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons unconfirm "$id" "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons withdraw "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
-	# The no-op is a success, but reporting "Unconfirmed <id>" for a lesson
+	# The no-op is a success, but reporting "Withdrew <id>" for a lesson
 	# nobody confirmed asserts an action that never happened — and a user
 	# chasing a mistaken confirm would read it as proof they fixed it.
 	[[ "$output" == *"already pending"* ]] || return 1
-	[[ "$output" != *"Unconfirmed"* ]] || return 1
+	[[ "$output" != *"Withdrew"* ]] || return 1
 }
 
-@test "lessons unconfirm still reports the action when it took one" {
+@test "lessons withdraw still reports the action when it took one" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" public "$PROJECT_REPO" >/dev/null
-	run librarian_cli lessons unconfirm "$id" "$PROJECT_REPO"
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" public "$PROJECT_REPO" >/dev/null
+	run librarian_cli lessons withdraw "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Unconfirmed ${id}"* ]] || return 1
+	[[ "$output" == *"Withdrew ${id}"* ]] || return 1
 	[[ "$output" != *"already pending"* ]] || return 1
 }
 
-@test "lessons unconfirm requires a lesson id" {
+@test "lessons withdraw requires a lesson id" {
 	_cli_setup
-	run librarian_cli lessons unconfirm
+	run librarian_cli lessons withdraw
 	[ "$status" -ne 0 ]
 	# With no lesson id, cwd is empty too, so _librarian_cli_project_key
 	# falls back to $(pwd) and resolves a valid key in this sandbox, and
@@ -958,14 +954,14 @@ _set_status() {
 	# status alone can't tell the CLI's usage guard apart from that
 	# fallback path. Pin the message: without the CLI guard this test would
 	# pass while printing nothing useful.
-	[[ "$output" == *"usage:"* && "$output" == *"unconfirm"* ]] || return 1
+	[[ "$output" == *"usage:"* && "$output" == *"withdraw"* ]] || return 1
 }
 
-@test "lessons unconfirm rejects an unknown flag" {
+@test "lessons withdraw rejects an unknown flag" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" public "$PROJECT_REPO" >/dev/null
-	run librarian_cli lessons unconfirm "$id" --force
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" public "$PROJECT_REPO" >/dev/null
+	run librarian_cli lessons withdraw "$id" --force
 	[ "$status" -ne 0 ]
 	# An invalid cwd already fails project-key resolution on its own, so the
 	# exit code alone can't tell the guard's diagnostic apart from that
@@ -1103,7 +1099,7 @@ _set_status() {
 	_seed_pending_unscoped >/dev/null
 	run librarian_cli lessons list "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"needs scope"* ]]
+	[[ "$output" == *"needs versions"* ]]
 }
 
 @test "lessons list marks a pending candidate with an unresolved entry" {
@@ -1168,16 +1164,16 @@ _set_status() {
 		"01M3B87J7046SJE5BECNMP670K" >/dev/null
 	run librarian_cli lessons list "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
-	[[ "$output" == *"needs scope — unresolved"* ]]
+	[[ "$output" == *"needs versions — unresolved"* ]]
 }
 
-@test "lessons show says a parked candidate needs a justification" {
+@test "lessons show says a parked candidate needs versions before it can be nominated" {
 	_cli_setup
 	id=$(_seed_pending_unscoped)
 	run librarian_cli lessons show "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"unscoped"* ]] || return 1
-	[[ "$output" == *"justification"* ]]
+	[[ "$output" == *"needs versions before it can be nominated"* ]]
 }
 
 # ONL-220: the recovery for a stranded lesson is `lessons promote <id>`, and
@@ -1469,10 +1465,10 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 	jq -e '.candidate.claim == "corrected claim"' "$(_proposal_path "$id")" >/dev/null
 }
 
-@test "lessons confirm threads --claim and --rationale through to the candidate" {
+@test "lessons nominate threads --claim and --rationale through to the candidate" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org \
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" org \
 		--claim "corrected claim" --rationale "corrected rationale" "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
 	jq -e '.candidate.claim == "corrected claim"
@@ -1481,26 +1477,26 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 		"$(_proposal_path "$id")" >/dev/null
 }
 
-@test "lessons confirm refuses a whitespace-only --rationale instead of blanking it" {
+@test "lessons nominate refuses a whitespace-only --rationale instead of blanking it" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --rationale "   " "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" org --rationale "   " "$PROJECT_REPO"
 	[ "$status" -ne 0 ] || return 1
 	jq -e '.status == "pending" and .candidate.rationale == "r"' "$(_proposal_path "$id")" >/dev/null
 }
 
-@test "lessons confirm refuses a whitespace-only --claim instead of blanking it" {
+@test "lessons nominate refuses a whitespace-only --claim instead of blanking it" {
 	_cli_setup
-	id=$(_seed_pending)
-	run librarian_cli lessons confirm "$id" org --claim "" "$PROJECT_REPO"
+	id=$(_seed_observed)
+	run librarian_cli lessons nominate "$id" org --claim "" "$PROJECT_REPO"
 	[ "$status" -ne 0 ] || return 1
 	jq -e '.status == "pending" and .candidate.claim == "c"' "$(_proposal_path "$id")" >/dev/null
 }
 
 @test "the jury's input carries the corrected text, not the transform's" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" org --rationale "corrected rationale" "$PROJECT_REPO" >/dev/null
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" org --rationale "corrected rationale" "$PROJECT_REPO" >/dev/null
 	# lessons list --confirmed --json is what the judge walk reads its
 	# candidates from, so this is the text a judge is handed.
 	run librarian_cli lessons list --confirmed --json "$PROJECT_REPO"
@@ -1509,11 +1505,11 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 		'.[] | select(.id == $id) | .candidate.rationale == "corrected rationale"' >/dev/null
 }
 
-@test "lessons show says which fields a person edited at confirm" {
+@test "lessons show says which fields a person edited at nominate" {
 	_cli_setup
-	id=$(_seed_pending)
-	librarian_cli lessons confirm "$id" org --claim "corrected claim" "$PROJECT_REPO" >/dev/null
+	id=$(_seed_observed)
+	librarian_cli lessons nominate "$id" org --claim "corrected claim" "$PROJECT_REPO" >/dev/null
 	run librarian_cli lessons show "$id" "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
-	[[ "$output" == *"edited:      claim, by a person at confirm"* ]]
+	[[ "$output" == *"edited:      claim, by a person at nominate"* ]]
 }

@@ -1,6 +1,6 @@
 # ADR-004: A Model May Assert Version-Independence
 
-- Status: Accepted
+- Status: Superseded by [ADR-005](005-evidence-not-argument-makes-a-lesson-portable.md)
 - Date: 2026-09-27
 - Deciders: Meagan
 - Tags: librarian, lessons, safety-default, unattended, reversal
