@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.86.0...ecosystem-v0.87.0) (2026-11-28)
+
+
+### Features
+
+* **librarian:** nominate or keep local a lesson :ballot_box: ([#637](https://github.com/onlooker-community/ecosystem/issues/637)) ([434dd91](https://github.com/onlooker-community/ecosystem/commit/434dd9130e4f448c409cbaccc331c78cb2bbcdf6))
+
 ## [0.86.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.85.0...ecosystem-v0.86.0) (2026-11-27)
 
 
