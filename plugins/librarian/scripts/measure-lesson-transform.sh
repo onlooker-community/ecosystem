@@ -25,7 +25,7 @@
 # proposal and then writes; this calls librarian_lesson_aggregate and
 # librarian_lesson_gate directly instead. Those are pure, and they are the same
 # two functions the real verdict is computed from, so the number means what it
-# says. The judge PROMPT comes from librarian_lesson_auto_judge_prompt — the
+# says. The judge PROMPT comes from librarian_lesson_judge_prompt — the
 # one production dispatches — rather than a copy that would keep reporting old
 # rates after the prompt changed.
 #
@@ -324,7 +324,7 @@ for f in "${SELECTED[@]}"; do
 	fi
 
 	if [[ "$judgeable" -eq 1 && "$candidate" != "null" && -n "$candidate" ]]; then
-		prompt=$(librarian_lesson_auto_judge_prompt "$candidate" "$RUBRIC")
+		prompt=$(librarian_lesson_judge_prompt "$candidate" "$RUBRIC")
 		std=$(_librarian_lesson_auto_judge tribunal-judge-standard "$prompt" "$JUDGE_MODEL")
 		adv=$(_librarian_lesson_auto_judge tribunal-judge-adversarial "$prompt" "$JUDGE_MODEL")
 
