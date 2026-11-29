@@ -324,7 +324,7 @@ In `librarian_cli_lessons()`, add this line after `rubric) librarian_cli_lessons
 		judge-prompt) librarian_cli_lessons_judge_prompt "$@" ;;
 ```
 
-- [ ] **Step 4: Rewrite the SKILL.md judge step.** In `plugins/librarian/skills/librarian/SKILL.md`, find the step-3 bullet that starts `   - Otherwise spawn **both** \`tribunal-judge-standard\` and` and ends `the same text, so both panels score the same question.`. Replace the whole bullet with:
+- [ ] **Step 4: Rewrite the SKILL.md judge step.** In `plugins/librarian/skills/librarian/SKILL.md`, find the step-3 bullet that starts `- Otherwise spawn **both** \`tribunal-judge-standard\` and` and ends `the same text, so both panels score the same question.`. Replace the whole bullet with:
 
 ```markdown
    - Otherwise run `librarian_cli lessons judge-prompt <id>` and spawn **both**
@@ -559,7 +559,7 @@ The `edited` computation and `candidate_before` need no change. A dropped entry 
 				;;
 ```
 
-  - Change the call to:
+- Change the call to:
 
 ```bash
 	librarian_lesson_nominate "$key" "$lesson_id" "$visibility" "$versions" "$topics" \
@@ -567,7 +567,7 @@ The `edited` computation and `candidate_before` need no change. A dropped entry 
 ```
 
 - [ ] **Step 5: Document it in SKILL.md.**
-  - In the Setup block's `# or: lessons <…>` usage comment, add ` [--drop ENTRY]...` after `[--topic ENTRY]...`.
+  - In the Setup block's `# or: lessons <…>` usage comment, add `[--drop ENTRY]...` after `[--topic ENTRY]...`.
   - In the lesson walk's step 5 `**nominate**` bullet, add this after the sentence ending `or a concept that belongs in topics (\`--topic ENTRY\`)?`:
 
 ```markdown
