@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.87.0...ecosystem-v0.88.0) (2026-11-29)
+
+
+### Features
+
+* **librarian:** correct a lesson's scope :dart: ([#639](https://github.com/onlooker-community/ecosystem/issues/639)) ([dfff304](https://github.com/onlooker-community/ecosystem/commit/dfff3040dae5a2d9cc06543d27b6b049661525de))
+
 ## [0.87.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.86.0...ecosystem-v0.87.0) (2026-11-28)
 
 
