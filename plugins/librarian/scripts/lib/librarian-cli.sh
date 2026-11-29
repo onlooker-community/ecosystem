@@ -518,7 +518,7 @@ librarian_cli_lessons_show() {
 	' "$path"
 }
 
-# Usage: librarian_cli_lessons_nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]
+# Usage: librarian_cli_lessons_nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--drop ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]
 #
 # Named flags only, and an unknown one is refused: this verb commits a lesson
 # toward leaving this machine, so a typo'd flag must never fall through to the
@@ -531,12 +531,12 @@ librarian_cli_lessons_nominate() {
 	local lesson_id="${1:-}"
 	local visibility="${2:-}"
 	[[ -z "$lesson_id" || -z "$visibility" ]] && {
-		printf 'usage: librarian_cli lessons nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]\n'
+		printf 'usage: librarian_cli lessons nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--drop ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]\n'
 		return 1
 	}
 	shift 2
 
-	local cwd="" versions='{}' topics='[]'
+	local cwd="" versions='{}' topics='[]' drops='[]'
 	local claim="" claim_given=0 rationale="" rationale_given=0 pair
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -555,6 +555,14 @@ librarian_cli_lessons_nominate() {
 					return 1
 				fi
 				topics=$(printf '%s' "$topics" | jq -c --arg e "$2" '. + [$e]') || return 1
+				shift 2
+				;;
+			--drop)
+				if [[ -z "${2:-}" ]]; then
+					printf -- '--drop takes an entry from the stack.\n' >&2
+					return 1
+				fi
+				drops=$(printf '%s' "$drops" | jq -c --arg e "$2" '. + [$e]') || return 1
 				shift 2
 				;;
 			--claim | --rationale)
@@ -595,7 +603,7 @@ librarian_cli_lessons_nominate() {
 	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
 
 	librarian_lesson_nominate "$key" "$lesson_id" "$visibility" "$versions" "$topics" \
-		"$claim" "$rationale" || return 1
+		"$claim" "$rationale" "$drops" || return 1
 	printf 'Nominated %s at %s visibility.\n' "$lesson_id" "$visibility"
 }
 

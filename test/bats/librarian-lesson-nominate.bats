@@ -66,6 +66,14 @@ _seed_sentry() {
   _seed '["vite","Sentry"]' "$_VITE" '["Sentry"]' "$_VITE_SCOPE"
 }
 
+# vite and Bash both observed; Bash is the shell the session ran in, not a
+# tool the claim depends on.
+_BASH_OBS='{"vite":{"version":"5.4.21","source":"manifest","basis":"head"},"Bash":{"version":"5.2.37","source":"manifest","basis":"head"}}'
+_seed_bash() {
+  _seed '["vite","Bash"]' "$_BASH_OBS" '[]' \
+    '{"kind":"versioned","versions":{"vite":">=5.4.21 <6","Bash":">=5.2.37 <6"}}'
+}
+
 _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
 
 @test "nominate confirms a versioned candidate with nothing unresolved, unchanged" {
@@ -77,7 +85,7 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
      and .candidate.applies_to.scope == {kind: "versioned", versions: {vite: ">=5.4.21 <6"}}' "$(_file "$id")"
 }
 
-@test "nominate refuses an unresolved entry and names both ways out" {
+@test "nominate refuses an unresolved entry and names every way out" {
   id=$(_seed_sentry)
   cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
   run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]'
@@ -86,6 +94,7 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
   grep -qF "Sentry" "$ERR" || return 1
   grep -qF -e "--version" "$ERR" || return 1
   grep -qF -e "--topic" "$ERR" || return 1
+  grep -qF -e "--drop" "$ERR" || return 1
   cmp "${BATS_TEST_TMPDIR}/before.json" "$(_file "$id")"
 }
 
@@ -281,4 +290,90 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
   [ "$status" -eq 1 ] || return 1
   [[ "$output" == *"already supplied by a person"* ]] || return 1
   [[ "$output" != *"read by Observe"* ]]
+}
+
+@test "--drop removes an observed entry everywhere and does not make it a topic" {
+  id=$(_seed_bash)
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]' "" "" '["Bash"]'
+  [ "$status" -eq 0 ] || return 1
+  jq -e '.candidate.applies_to.stack == ["vite"]
+     and .candidate.applies_to.topics == []
+     and (.candidate.evidence.observed_on | has("Bash") | not)
+     and .candidate.evidence.observed_on.vite.version == "5.4.21"
+     and .candidate.evidence.unresolved == []
+     and .candidate.applies_to.scope == {kind: "versioned", versions: {vite: ">=5.4.21 <6"}}
+     and (.confirm_edits.fields | index("stack") != null)
+     and (.confirm_edits.fields | index("observed_on") != null)' "$(_file "$id")"
+}
+
+@test "--drop settles an unresolved entry without touching observed_on" {
+  id=$(_seed_sentry)
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]' "" "" '["Sentry"]'
+  [ "$status" -eq 0 ] || return 1
+  jq -e '.candidate.applies_to.stack == ["vite"]
+     and .candidate.evidence.unresolved == []
+     and .candidate.applies_to.topics == []
+     and (.confirm_edits.fields | index("stack") != null)
+     and (.confirm_edits.fields | index("observed_on") == null)' "$(_file "$id")"
+}
+
+@test "dropping the only entry leaves a no_stack lesson" {
+  id=$(_seed '["Bash"]' '{"Bash":{"version":"5.2.37","source":"manifest","basis":"head"}}' '[]' \
+    '{"kind":"versioned","versions":{"Bash":">=5.2.37 <6"}}')
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" private '{}' '[]' "" "" '["Bash"]'
+  [ "$status" -eq 0 ] || return 1
+  jq -e '.candidate.applies_to.stack == []
+     and .candidate.applies_to.topics == []
+     and .candidate.applies_to.scope == {kind: "no_stack"}' "$(_file "$id")"
+}
+
+@test "--drop of an entry outside the stack is refused, file untouched" {
+  id=$(_seed_bash)
+  cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]' "" "" '["Nope"]'
+  printf '%s' "$output" > "$ERR"
+  [ "$status" -eq 1 ] || return 1
+  grep -qF "Nope is not in the stack" "$ERR" || return 1
+  cmp "${BATS_TEST_TMPDIR}/before.json" "$(_file "$id")"
+}
+
+@test "--drop with --topic or --version on the same entry is refused" {
+  id=$(_seed_sentry)
+  cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '["Sentry"]' "" "" '["Sentry"]'
+  printf '%s' "$output" > "$ERR"
+  [ "$status" -eq 1 ] || return 1
+  grep -qF "Sentry cannot both be dropped and move to topics" "$ERR" || return 1
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{"Sentry":"8.1.0"}' '[]' "" "" '["Sentry"]'
+  printf '%s' "$output" > "$ERR"
+  [ "$status" -eq 1 ] || return 1
+  grep -qF "Sentry cannot both get a version and be dropped" "$ERR" || return 1
+  cmp "${BATS_TEST_TMPDIR}/before.json" "$(_file "$id")"
+}
+
+@test "withdraw after --drop restores the dropped entry exactly" {
+  id=$(_seed_bash)
+  cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
+  run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]' "" "" '["Bash"]'
+  [ "$status" -eq 0 ] || return 1
+  run librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -S '.candidate' "$(_file "$id")")" = "$(jq -S '.candidate' "${BATS_TEST_TMPDIR}/before.json")" ]
+}
+
+@test "lessons nominate parses repeated --drop flags and refuses a bare one" {
+  id=$(_seed '["vite","Bash","tribunal"]' \
+    '{"vite":{"version":"5.4.21","source":"manifest","basis":"head"},"Bash":{"version":"5.2.37","source":"manifest","basis":"head"}}' \
+    '["tribunal"]' '{"kind":"unscoped"}')
+  run librarian_cli_lessons_nominate "$id" org --drop Bash "$PROJECT_REPO"
+  # tribunal is still unresolved, so this one is refused...
+  [ "$status" -eq 1 ] || return 1
+  run librarian_cli_lessons_nominate "$id" org --drop Bash --drop tribunal "$PROJECT_REPO"
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" == *"Nominated ${id} at org visibility."* ]] || return 1
+  jq -e '.candidate.applies_to.stack == ["vite"]
+     and .candidate.applies_to.topics == []' "$(_file "$id")" || return 1
+  run librarian_cli_lessons_nominate "$id" org --drop
+  [ "$status" -eq 1 ] || return 1
+  [[ "$output" == *"--drop takes an entry"* ]]
 }
