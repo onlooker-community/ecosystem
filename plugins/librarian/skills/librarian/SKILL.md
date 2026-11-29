@@ -61,7 +61,7 @@ source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-ulid.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
 
 # action is one of: list | show <id> | accept <id> | reject <id> [reason] | defer <id> | status
-# or: lessons <list [--nominated]|show <id>|nominate <id> <visibility> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT]|keep-local <id> [type] [--title TEXT]|pass <id> [reason]|withdraw <id>|defer <id>|reobserve <id|--all>|status>
+# or: lessons <list [--nominated]|show <id>|nominate <id> <visibility> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT]|keep-local <id> [type] [--title TEXT]|pass <id> [reason]|withdraw <id>|defer <id>|reobserve <id|--all>|status|judge-prompt <id>>
 librarian_cli "<action>" "<args...>"
 ```
 
@@ -129,24 +129,26 @@ For `lessons judge`, run the jury over nominated candidates. A nominated lesson'
    - **If `visibility` is `private`, dispatch no judges at all.** Call
      `librarian_cli lessons judge <id> '[]'` and move on. Private lessons run no
      jury; that is what makes cost scale with intent rather than artifact volume.
-   - Otherwise spawn **both** `tribunal-judge-standard` and
-     `tribunal-judge-adversarial` with the Task tool. Give each the candidate's
-     `claim`, `rationale`, `evidence.resolution`, and `applies_to`, plus the
-     rubric criteria for that lesson **verbatim** from
-     `librarian_cli lessons rubric <id>`. That prints each criterion
-     with its weight, floor and definition. Pass the **id**, not the
-     visibility: a lesson the unattended path asserted (`asserted_by: model`)
-     is checked against a stricter rubric that adds `disclosure` even at
-     `org`, and `lessons rubric <id>` is what resolves the rubric the verdict
-     will actually be recorded against. Pass the definitions, not just
-     the names: given the bare word, judges read **disclosure** as
-     "acknowledges caveats" when it is a leak check, and it floored every
-     candidate in the 2026-10-17 baseline. The unattended pipeline renders
-     the same text, so both panels score the same question.
+   - Otherwise run `librarian_cli lessons judge-prompt <id>` and spawn **both**
+     `tribunal-judge-standard` and `tribunal-judge-adversarial` with the Task
+     tool. Hand each that output **verbatim** as its whole prompt, adding only
+     which judge it is. It is the prompt the unattended jury is dispatched
+     with: the candidate with its `observed_on` and `unresolved`, what its
+     scope kind means (a versioned range is derived from the observed version
+     by a fixed rule, D4), and every rubric criterion with its weight, floor
+     and definition. Pass the **id**: `judge-prompt <id>` resolves the rubric
+     the verdict will be recorded against, and a lesson the unattended path
+     asserted (`asserted_by: model`) gets a stricter rubric that adds
+     `disclosure` even at `org`. Don't assemble a prompt yourself from
+     `lessons show` or `lessons rubric`. A hand-built prompt left out
+     `observed_on`, and judges then scored a narrow D4 range as a scope
+     defect. One without definitions had judges read **disclosure** as
+     "acknowledges caveats" when it is a leak check, which floored every
+     candidate in the 2026-10-17 baseline.
    - Each judge returns a JSON object with `score`, `passed`, `judge_type`,
      `feedback_summary`, and `criterion_scores` — a map from **each rubric
-     criterion name you gave it** to a score in `[0,1]`. **Tell each judge it
-     must score every criterion you listed.** Every criterion in both lesson
+     criterion named in the prompt** to a score in `[0,1]`. The prompt tells
+     each judge it must score every criterion. Every criterion in both lesson
      rubrics carries a floor, and a floor no judge scored makes the whole panel
      UNJUDGED — the candidate stays `confirmed` and is re-judged, at full cost,
      on the next run. So an omission here does not soften a verdict; it prevents

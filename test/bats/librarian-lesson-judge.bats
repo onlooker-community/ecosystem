@@ -910,12 +910,13 @@ _shipped_rubric() {
 	# matches the rubric. Assert the actual names, read from config.
 	#
 	# Since 1z07vm.6 the walk no longer spells the names out; it hands judges
-	# the output of `lessons rubric`. So the guard is that the walk routes
-	# through that verb, and that the verb names every criterion.
+	# the output of `lessons judge-prompt`, which embeds `lessons rubric`'s
+	# rendering. So the guard is that the walk routes through the prompt verb,
+	# and that the rubric verb names every criterion.
 	local skill name rendered
 	skill="${REPO_ROOT}/plugins/librarian/skills/librarian/SKILL.md"
 	grep -q 'criterion_scores' "$skill" || return 1
-	grep -q 'librarian_cli lessons rubric' "$skill" || return 1
+	grep -q 'librarian_cli lessons judge-prompt' "$skill" || return 1
 	rendered=$(librarian_cli lessons rubric public) || return 1
 
 	while IFS= read -r name; do

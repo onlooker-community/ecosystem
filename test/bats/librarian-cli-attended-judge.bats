@@ -118,6 +118,42 @@ _verdicts_for() {
 	[[ "$output" == *"nosuch01"* ]]
 }
 
+@test "lessons judge-prompt <id> carries the candidate and the rubric lessons rubric <id> renders" {
+	# Run through the skill's own setup block, so this also proves the skill
+	# sources the lib the prompt builder lives in.
+	_seed_confirmed "jp01" "org" "model"
+	run _cli lessons judge-prompt "jp01"
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"claim: Prefer jq -c for compact output"* ]] || return 1
+	[[ "$output" == *"Do NOT use any tools"* ]] || return 1
+	[[ "$output" == *"- disclosure ("* ]] || return 1
+	[[ "$output" == *"$(_cli lessons rubric "jp01")"* ]]
+}
+
+@test "lessons judge-prompt <id> gives a human-asserted org lesson the org rubric" {
+	_seed_confirmed "jp02" "org" "human"
+	run _cli lessons judge-prompt "jp02"
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"- grounding ("* ]] || return 1
+	[[ "$output" != *"- disclosure ("* ]]
+}
+
+@test "lessons judge-prompt refuses a private lesson, an unknown id and a visibility" {
+	_seed_confirmed "jp03" "private"
+	run _cli lessons judge-prompt "jp03"
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"no jury"* ]] || return 1
+	run _cli lessons judge-prompt "nosuch02"
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"nosuch02"* ]] || return 1
+	run _cli lessons judge-prompt org
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"lesson id"* ]] || return 1
+	run _cli lessons judge-prompt
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"usage:"* ]]
+}
+
 @test "a model-asserted lesson judged on its own rubric gets a verdict" {
 	# The failure this pins: the walk handed judges the org rubric, the
 	# recorder checked the auto rubric, disclosure went unscored, and every
@@ -130,8 +166,9 @@ _verdicts_for() {
 
 @test "the walk asks for each lesson's rubric by id, not by visibility" {
 	# Asking by visibility always resolves the human rubric, which is the
-	# wrong one for a model-asserted lesson.
+	# wrong one for a model-asserted lesson; and a prompt built by hand left
+	# out observed_on, so judges failed every narrow D4 range on scope.
 	local skill="${PLUGIN_ROOT}/skills/librarian/SKILL.md"
-	grep -q 'librarian_cli lessons rubric <id>' "$skill" || return 1
+	grep -q 'librarian_cli lessons judge-prompt <id>' "$skill" || return 1
 	! grep -q 'librarian_cli lessons rubric <org|public>' "$skill"
 }

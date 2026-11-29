@@ -765,6 +765,37 @@ STUB
 	diff <(printf '%s' "$expected") "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
 }
 
+@test "lessons judge-prompt <id> prints exactly what auto_judge_one dispatches" {
+	# The attended walk hands its judges this command's output; the
+	# unattended jury is dispatched by auto_judge_one. One text, two juries.
+	_auto_setup
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
+	id=$(_seed_pending_unscoped)
+	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+
+	# Before the jury runs: recording a verdict moves the lesson on.
+	librarian_cli_lessons_judge_prompt "$id" "$PROJECT_REPO" > "${BATS_TEST_TMPDIR}/attended-prompt.txt" || return 1
+
+	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
+	mkdir -p "$STUB_BIN"
+	cat > "${STUB_BIN}/claude" <<'STUB'
+#!/usr/bin/env bash
+cat > "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
+printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.95}}'
+STUB
+	chmod +x "${STUB_BIN}/claude"
+	export PATH="${STUB_BIN}:${PATH}"
+
+	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
+
+	[ -f "${BATS_TEST_TMPDIR}/dispatched-prompt.txt" ] || return 1
+	# The CLI ends its output with a newline; the dispatch pipes it without one.
+	diff <(printf '%s' "$(cat "${BATS_TEST_TMPDIR}/attended-prompt.txt")") "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
+}
+
 # --- judge dispatch must be able to answer (ONL-168) ------------------------
 #
 # tribunal-judge-standard holds Read/Grep/Glob and the adversarial judge also
