@@ -125,9 +125,10 @@ Record and undo:
   entry, its observed version and its unresolved status.
 - `show` prints `edited:` as it does now.
 
-`librarian_lesson_nominate` gets the dropped entries as a JSON array
-parameter, next to `versions_json` and `topics_json`. The CLI builds it from
-the repeated `--drop` flags.
+`librarian_lesson_nominate` gets the dropped entries as a JSON array in an
+eighth parameter, after `claim` and `rationale`, so existing callers are
+unchanged. The CLI builds it from the repeated `--drop` flags. The refusal for
+an entry left unresolved names `--drop` beside `--version` and `--topic`.
 
 SKILL.md: the nominate route documents `--drop`, with the topic-or-drop test
 above. The Setup usage line names it.
@@ -141,7 +142,7 @@ the decision above. Make its done-when list match this spec.
 
 ## Testing
 
-`test/bats/librarian-lesson-review.bats`:
+`test/bats/librarian-lesson-nominate.bats`:
 
 - dropping an observed entry removes it from stack, `observed_on` and
   `unresolved`, and leaves `topics` unchanged;
@@ -154,16 +155,24 @@ the decision above. Make its done-when list match this spec.
   with the candidate before nominate);
 - `edited` names `stack` and `observed_on`.
 
-`test/bats/librarian-lesson-judge.bats` (or the rubric test file):
+`test/bats/librarian-lesson-judge.bats`:
 
-- all three rubrics carry the same `scope_accuracy` description, containing
-  "is not a defect".
+- `scope_accuracy` contains "is not a defect". The existing test that a
+  criterion means the same thing in every lesson rubric keeps the three
+  copies identical.
 
 `test/bats/librarian-lesson-auto.bats`:
 
-- the moved prompt tests, under `librarian_lesson_judge_prompt`;
-- `lessons judge-prompt <id>` output equals the dispatched stdin;
-- `lessons judge-prompt` refuses a private lesson and an unknown id.
+- the prompt tests, renamed to `librarian_lesson_judge_prompt`;
+- `lessons judge-prompt <id>` output equals the dispatched stdin.
+
+`test/bats/librarian-cli-attended-judge.bats`, run through SKILL.md's own
+setup block:
+
+- `lessons judge-prompt <id>` carries the candidate and the rubric `lessons
+  rubric <id>` renders;
+- it refuses a private lesson and an unknown id;
+- SKILL.md tells the walk to use `lessons judge-prompt <id>`.
 
 `skill-blocks-source-what-they-call.bats` already checks that SKILL.md sources
 whatever it calls.
