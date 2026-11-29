@@ -169,6 +169,20 @@ _LESSON_RUBRICS=(lesson-promotion lesson-promotion-public lesson-promotion-publi
 	[[ "$d" == *"caveat"* ]]
 }
 
+@test "scope_accuracy says a narrow derived range is not a defect (ADR-005 D8)" {
+	# A D4 range is derived from the one version observed, so it is narrower
+	# than most claims hold. Asking for "neither broader nor narrower" failed
+	# every such lesson on scope. The test that a criterion means the same thing
+	# in every rubric keeps the other two copies identical to this one.
+	local d
+	d=$(librarian_lesson_rubric_get lesson-promotion-public \
+		| jq -r '.criteria[] | select(.name == "scope_accuracy") | .description')
+	[[ "$d" == *"observed_on"* ]] || return 1
+	[[ "$d" == *"is not a defect"* ]] || return 1
+	[[ "$d" == *"a tool the claim does not depend on"* ]] || return 1
+	[[ "$d" != *"narrower than the lesson holds"* ]]
+}
+
 @test "the criteria renderer gives each criterion its weight, floor and definition" {
 	run librarian_lesson_rubric_render_criteria "$(librarian_lesson_rubric_get lesson-promotion-public)"
 	[ "$status" -eq 0 ] || return 1
