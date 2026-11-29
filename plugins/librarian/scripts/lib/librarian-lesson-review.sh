@@ -351,13 +351,20 @@ _librarian_lesson_confirm_write() {
 # source could read: an observed version is evidence, and a person
 # overriding it would turn evidence back into a claim.
 #
-# Usage: librarian_lesson_nominate <key> <lesson_id> <visibility> <versions_json> <topics_json> [claim] [rationale]
+# A dropped entry leaves the lesson entirely: stack, observed_on and
+# unresolved. It is for something the lesson does not depend on at all, such
+# as the shell a session happened to run in, which is not a concept for
+# topics either. Any stack entry can be dropped, observed or not: a misread
+# entry's version is not evidence for the claim. withdraw restores it.
+#
+# Usage: librarian_lesson_nominate <key> <lesson_id> <visibility> <versions_json> <topics_json> [claim] [rationale] [drops_json]
 librarian_lesson_nominate() {
 	local key="$1" lesson_id="$2" visibility="${3:-}"
-	local versions="${4:-}" topics="${5:-}" new_claim="${6:-}" new_rationale="${7:-}"
+	local versions="${4:-}" topics="${5:-}" new_claim="${6:-}" new_rationale="${7:-}" drops="${8:-}"
 	[[ -z "$key" || -z "$lesson_id" ]] && return 1
 	[[ -z "$versions" ]] && versions='{}'
 	[[ -z "$topics" ]] && topics='[]'
+	[[ -z "$drops" ]] && drops='[]'
 
 	_librarian_lesson_valid_visibility "$visibility" || {
 		printf 'visibility must be one of: private, org, public\n' >&2
@@ -393,7 +400,7 @@ librarian_lesson_nominate() {
 
 	# Each request must name a stack entry, and a version only an unresolved one.
 	local bad
-	bad=$(printf '%s' "$candidate" | jq -r --argjson v "$versions" --argjson t "$topics" '
+	bad=$(printf '%s' "$candidate" | jq -r --argjson v "$versions" --argjson t "$topics" --argjson d "$drops" '
 		. as $c | (.applies_to.stack) as $s
 		| ((.evidence.observed_on // {}) | keys) as $o
 		| (.evidence.unresolved // []) as $u
@@ -405,6 +412,9 @@ librarian_lesson_nominate() {
 		          else "was read by Observe; its version is evidence and is not replaced" end)]
 		   + [$v | keys[] | select(IN($s[]) and (IN($o[]) | not) and (IN($u[]) | not)) | "\(.) has no unresolved version to supply"]
 		   + [$v | keys[] | select(IN($t[])) | "\(.) cannot both get a version and move to topics"]
+		   + [$d[] | select(IN($s[]) | not) | "\(.) is not in the stack"]
+		   + [$d[] | select(IN($t[])) | "\(.) cannot both be dropped and move to topics"]
+		   + [$v | keys[] | select(IN($d[])) | "\(.) cannot both get a version and be dropped"]
 		   + [$v | to_entries[] | select((.value | type) != "string" or (.value | test("^\\s*$"))) | "\(.key) has a blank version"])
 		| .[]') || return 1
 	if [[ -n "$bad" ]]; then
@@ -415,16 +425,17 @@ librarian_lesson_nominate() {
 	# Keys are added only when there is something to put in them, so a plain
 	# nominate leaves the candidate byte-for-byte what was stored.
 	local before="$candidate" edited='[]'
-	candidate=$(printf '%s' "$candidate" | jq -c --argjson v "$versions" --argjson t "$topics" '
-		.applies_to.stack -= $t
+	candidate=$(printf '%s' "$candidate" | jq -c --argjson v "$versions" --argjson t "$topics" --argjson d "$drops" '
+		($t + $d) as $gone
+		| .applies_to.stack -= $gone
 		| (if ($t | length) > 0 then .applies_to.topics = (((.applies_to.topics // []) + $t) | unique) else . end)
-		| (if has("evidence") and (($t | length) > 0 or ($v | length) > 0) then
+		| (if has("evidence") and (($gone | length) > 0 or ($v | length) > 0) then
 			.evidence.observed_on = ((.evidence.observed_on // {})
-				| with_entries(select(.key | IN($t[]) | not))
+				| with_entries(select(.key | IN($gone[]) | not))
 				+ ($v | with_entries(.value = {version: .value, source: "person", basis: "machine"})))
 		   else . end)
 		| (if (.evidence | has("unresolved")) then
-			.evidence.unresolved = [.evidence.unresolved[] | select(IN($t[]) | not) | select(IN($v | keys[]) | not)]
+			.evidence.unresolved = [.evidence.unresolved[] | select(IN($gone[]) | not) | select(IN($v | keys[]) | not)]
 		   else . end)') || return 1
 
 	# Unresolved, plus any stack entry nothing recorded a version for.
@@ -433,7 +444,7 @@ librarian_lesson_nominate() {
 		((.evidence.unresolved // []) + (.applies_to.stack - ((.evidence.observed_on // {}) | keys)))
 		| unique | join(", ")')
 	if [[ -n "$left" ]]; then
-		printf 'No source could read a version for: %s. Give each one with --version ENTRY=VERSION, or move it to topics with --topic ENTRY if it is a concept rather than a tool.\n' "$left" >&2
+		printf 'No source could read a version for: %s. Give each one with --version ENTRY=VERSION, move it to topics with --topic ENTRY if it is a concept rather than a tool, or drop it with --drop ENTRY if the lesson does not depend on it.\n' "$left" >&2
 		return 1
 	fi
 
@@ -442,7 +453,7 @@ librarian_lesson_nominate() {
 	observation=$(printf '%s' "$candidate" | jq -c '{observed_on: (.evidence.observed_on // {}), unresolved: (.evidence.unresolved // [])}')
 	scope=$(librarian_lesson_scope_from_observation "$stack" "$observation")
 	if printf '%s' "$scope" | jq -e '.kind == "unscoped"' >/dev/null 2>&1; then
-		printf 'No version in this lesson gives a range: a date or other non-semver version is kept as evidence but cannot scope it (D4). Give an X.Y version with --version, or move the entry to topics with --topic.\n' >&2
+		printf 'No version in this lesson gives a range: a date or other non-semver version is kept as evidence but cannot scope it (D4). Give an X.Y version with --version, move the entry to topics with --topic, or drop it with --drop if the lesson does not depend on it.\n' >&2
 		return 1
 	fi
 	candidate=$(printf '%s' "$candidate" | jq -c --argjson sc "$scope" '.applies_to.scope = $sc') || return 1

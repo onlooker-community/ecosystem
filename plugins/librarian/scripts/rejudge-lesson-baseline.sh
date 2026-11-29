@@ -88,7 +88,7 @@ for (( i = 0; i < n; i++ )); do
 		continue
 	fi
 
-	prompt=$(librarian_lesson_auto_judge_prompt "$candidate" "$RUBRIC")
+	prompt=$(librarian_lesson_judge_prompt "$candidate" "$RUBRIC")
 	std=$(_librarian_lesson_auto_judge tribunal-judge-standard "$prompt" "$JUDGE_MODEL")
 	adv=$(_librarian_lesson_auto_judge tribunal-judge-adversarial "$prompt" "$JUDGE_MODEL")
 

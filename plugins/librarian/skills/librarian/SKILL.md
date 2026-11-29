@@ -61,7 +61,7 @@ source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-ulid.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
 
 # action is one of: list | show <id> | accept <id> | reject <id> [reason] | defer <id> | status
-# or: lessons <list [--nominated]|show <id>|nominate <id> <visibility> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT]|keep-local <id> [type] [--title TEXT]|pass <id> [reason]|withdraw <id>|defer <id>|reobserve <id|--all>|status>
+# or: lessons <list [--nominated]|show <id>|nominate <id> <visibility> [--version ENTRY=VERSION]... [--topic ENTRY]... [--drop ENTRY]... [--claim TEXT] [--rationale TEXT]|keep-local <id> [type] [--title TEXT]|pass <id> [reason]|withdraw <id>|defer <id>|reobserve <id|--all>|status|judge-prompt <id>>
 librarian_cli "<action>" "<args...>"
 ```
 
@@ -101,7 +101,7 @@ For `lessons` / `lessons review` (default for the `lessons` route), loop:
    - **pass** (optionally with a reason): decline it for good.
    - **defer**: leave it queued.
 5. Route the answer:
-   - **nominate** → `librarian_cli lessons nominate <id> <visibility>`. Nominating **requires** a visibility (`private`, `org`, or `public`); never call nominate without one. If `show` lists `unresolved:` entries, ask the user about each one before calling: is it a tool with a version they know (`--version ENTRY=VERSION`, in their words, never guessed), or a concept that belongs in topics (`--topic ENTRY`)? A date or other non-semver version is kept as evidence but gives no range. If every entry is like that, nominate refuses, and keep local is likely the better fit. If nominate says the versions were never read, run `librarian_cli lessons reobserve <id>` and show the candidate again.
+   - **nominate** → `librarian_cli lessons nominate <id> <visibility>`. Nominating **requires** a visibility (`private`, `org`, or `public`); never call nominate without one. If `show` lists `unresolved:` entries, ask the user about each one before calling: is it a tool with a version they know (`--version ENTRY=VERSION`, in their words, never guessed), or a concept that belongs in topics (`--topic ENTRY`)? Check the whole stack too, not just the unresolved entries: Observe can name something the lesson doesn't depend on at all, such as `Bash` when it was only the shell the session ran in. Ask the user, and if they agree, drop it with `--drop ENTRY`. A concept the lesson is about goes to topics; something it doesn't depend on is dropped. Both work on any stack entry, observed or not, and `withdraw` restores either. A date or other non-semver version is kept as evidence but gives no range. If every entry is like that, nominate refuses, and keep local is likely the better fit. If nominate says the versions were never read, run `librarian_cli lessons reobserve <id>` and show the candidate again.
    - **A wrong claim or rationale** can be corrected at nominate with `--claim TEXT` and `--rationale TEXT`, on top of the visibility and any versions or topics. The transform writes both from the source artifact, and the jury judges them as written: a factual error the user has already caught otherwise fails the lesson on grounding (ONL-307). If you or the user spot such an error, point it out and offer the flags. The replacement text is the user's own words, never yours, because the jury judges it and it leaves this machine with the lesson. Only the replaced field changes. `withdraw` puts the transform's text back, and `show` prints an `edited:` line naming the fields a person changed.
    - **keep local** → `librarian_cli lessons keep-local <id> <type> [--title TEXT]`. Ask for the type (`user`, `feedback`, `project`, or `reference`; default `project`). Offer `--title` when the claim is long, since the claim is the default title. It writes the memory file at once, so treat it like accepting a memory proposal: the user says yes first.
    - **pass** → `librarian_cli lessons pass <id> "<reason>"`. The reason is optional.
@@ -129,24 +129,30 @@ For `lessons judge`, run the jury over nominated candidates. A nominated lesson'
    - **If `visibility` is `private`, dispatch no judges at all.** Call
      `librarian_cli lessons judge <id> '[]'` and move on. Private lessons run no
      jury; that is what makes cost scale with intent rather than artifact volume.
-   - Otherwise spawn **both** `tribunal-judge-standard` and
-     `tribunal-judge-adversarial` with the Task tool. Give each the candidate's
-     `claim`, `rationale`, `evidence.resolution`, and `applies_to`, plus the
-     rubric criteria for that lesson **verbatim** from
-     `librarian_cli lessons rubric <id>`. That prints each criterion
-     with its weight, floor and definition. Pass the **id**, not the
-     visibility: a lesson the unattended path asserted (`asserted_by: model`)
-     is checked against a stricter rubric that adds `disclosure` even at
-     `org`, and `lessons rubric <id>` is what resolves the rubric the verdict
-     will actually be recorded against. Pass the definitions, not just
-     the names: given the bare word, judges read **disclosure** as
-     "acknowledges caveats" when it is a leak check, and it floored every
-     candidate in the 2026-10-17 baseline. The unattended pipeline renders
-     the same text, so both panels score the same question.
+   - Otherwise run `librarian_cli lessons judge-prompt <id>` and spawn **both**
+     `tribunal-judge-standard` and `tribunal-judge-adversarial` with the Task
+     tool. Hand each that output **verbatim** as its whole prompt, adding one
+     line: tell each judge its `judge_type` is exactly `standard` (for
+     `tribunal-judge-standard`) or `adversarial` (for
+     `tribunal-judge-adversarial`). The prompt's own `judge_type` line is a
+     placeholder, and a judge that echoes it or answers `standard` twice fails
+     the recorder's panel check and the lesson comes back unjudged. It is the prompt the unattended jury is dispatched
+     with: the candidate with its `observed_on` and `unresolved`, what its
+     scope kind means (a versioned range is derived from the observed version
+     by a fixed rule, D4), and every rubric criterion with its weight, floor
+     and definition. Pass the **id**: `judge-prompt <id>` resolves the rubric
+     the verdict will be recorded against, and a lesson the unattended path
+     asserted (`asserted_by: model`) gets a stricter rubric that adds
+     `disclosure` even at `org`. Don't assemble a prompt yourself from
+     `lessons show` or `lessons rubric`. A hand-built prompt left out
+     `observed_on`, and judges then scored a narrow D4 range as a scope
+     defect. One without definitions had judges read **disclosure** as
+     "acknowledges caveats" when it is a leak check, which floored every
+     candidate in the 2026-10-17 baseline.
    - Each judge returns a JSON object with `score`, `passed`, `judge_type`,
      `feedback_summary`, and `criterion_scores` — a map from **each rubric
-     criterion name you gave it** to a score in `[0,1]`. **Tell each judge it
-     must score every criterion you listed.** Every criterion in both lesson
+     criterion named in the prompt** to a score in `[0,1]`. The prompt tells
+     each judge it must score every criterion. Every criterion in both lesson
      rubrics carries a floor, and a floor no judge scored makes the whole panel
      UNJUDGED — the candidate stays `confirmed` and is re-judged, at full cost,
      on the next run. So an omission here does not soften a verdict; it prevents

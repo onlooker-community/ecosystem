@@ -602,16 +602,17 @@ STUB
 
 # --- judge prompt builder (ONL-110) -----------------------------------------
 #
-# The prompt is extracted so the measurement harness
-# (plugins/librarian/scripts/measure-lesson-transform.sh) scores candidates
-# against the SAME text production dispatches. A harness carrying its own copy
+# One builder is shared by the unattended jury, the attended walk (`lessons
+# judge-prompt`) and the measurement harness
+# (plugins/librarian/scripts/measure-lesson-transform.sh), so all three score
+# candidates against the SAME text production dispatches. A harness carrying its own copy
 # measures a prompt nobody runs, which is the failure mode these tests exist to
 # prevent -- see the last test in this block.
 
 @test "the judge prompt names every rubric criterion with its weight and floor" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public)
-	run librarian_lesson_auto_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
+	run librarian_lesson_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	# disclosure is the strictest floor and the one the issue body omitted.
 	[[ "$output" == *"disclosure"* ]] || return 1
@@ -628,7 +629,7 @@ STUB
 	local r
 	for r in lesson-promotion lesson-promotion-public lesson-promotion-public-auto; do
 		rubric=$(librarian_lesson_rubric_get "$r")
-		run librarian_lesson_auto_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
+		run librarian_lesson_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
 		[ "$status" -eq 0 ] || return 1
 		while IFS= read -r d; do
 			[ -n "$d" ] || return 1
@@ -641,7 +642,7 @@ STUB
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public)
 	candidate=$(_candidate "$(_versioned)" | jq -c '.claim = "CLAIM-MARKER"')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"CLAIM-MARKER"* ]] || return 1
 	[[ "$output" == *"Pin vitest to 3.x."* ]] || return 1
@@ -655,7 +656,7 @@ STUB
 @test "the judge prompt frames a version_independent scope as a model's assertion" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
-	run librarian_lesson_auto_judge_prompt \
+	run librarian_lesson_judge_prompt \
 		"$(_candidate '{"kind":"version_independent","justification":"j"}')" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"A MODEL asserted that this lesson holds regardless of version"* ]] || return 1
@@ -665,7 +666,7 @@ STUB
 @test "the judge prompt frames a versioned scope as derived by rule, not asserted" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
-	run librarian_lesson_auto_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
+	run librarian_lesson_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" != *"A MODEL asserted"* ]] || return 1
 	[[ "$output" == *"No model chose the version ranges"* ]] || return 1
@@ -679,7 +680,7 @@ STUB
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
 	candidate=$(_candidate '{"kind":"no_stack"}' | jq -c '.applies_to.stack = []')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" != *"A MODEL asserted"* ]] || return 1
 	[[ "$output" != *"No model chose"* ]] || return 1
@@ -692,7 +693,7 @@ STUB
 	candidate=$(_candidate "$(_versioned)" | jq -c \
 		'.evidence.observed_on = {vite: {version: "5.4.21", source: "lockfile", basis: "session_commit"}}
 		 | .evidence.unresolved = []')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *'observed_on: {"vite":{"version":"5.4.21","source":"lockfile","basis":"session_commit"}}'* ]] || return 1
 	# An empty unresolved list is not rendered: there is nothing to say.
@@ -706,7 +707,7 @@ STUB
 		'.applies_to.stack = ["vite", "mystery"]
 		 | .evidence.observed_on = {vite: {version: "5.4.21", source: "lockfile", basis: "session_commit"}}
 		 | .evidence.unresolved = ["mystery"]')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *'the scope does not cover them): ["mystery"]'* ]]
 }
@@ -716,7 +717,7 @@ STUB
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
 	candidate=$(_candidate "$(_versioned)" | jq -c \
 		'.evidence.observed_on = {vite: {version: "5.4.21", source: "person", basis: "machine"}}')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *'Entries whose observed_on source is "person" were not read from the project'* ]] || return 1
 	[[ "$output" == *"Judge them as that person's report."* ]]
@@ -727,14 +728,14 @@ STUB
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
 	candidate=$(_candidate "$(_versioned)" | jq -c \
 		'.evidence.observed_on = {vite: {version: "5.4.21", source: "lockfile", basis: "session_commit"}}')
-	run librarian_lesson_auto_judge_prompt "$candidate" "$rubric"
+	run librarian_lesson_judge_prompt "$candidate" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" != *"person who nominated"* ]]
 }
 
 @test "the judge prompt builder refuses missing arguments" {
 	_auto_setup
-	run librarian_lesson_auto_judge_prompt "" ""
+	run librarian_lesson_judge_prompt "" ""
 	[ -z "$output" ]
 }
 
@@ -759,10 +760,41 @@ STUB
 	candidate=$(jq -c '.candidate' "${LESSONS_DIR}/proposals/${id}.json")
 	rubric=$(librarian_lesson_rubric_get \
 		"$(librarian_lesson_rubric_id_for_visibility public model)")
-	expected=$(librarian_lesson_auto_judge_prompt "$candidate" "$rubric")
+	expected=$(librarian_lesson_judge_prompt "$candidate" "$rubric")
 
 	[ -f "${BATS_TEST_TMPDIR}/dispatched-prompt.txt" ] || return 1
 	diff <(printf '%s' "$expected") "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
+}
+
+@test "lessons judge-prompt <id> prints exactly what auto_judge_one dispatches" {
+	# The attended walk hands its judges this command's output; the
+	# unattended jury is dispatched by auto_judge_one. One text, two juries.
+	_auto_setup
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
+	id=$(_seed_pending_unscoped)
+	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+
+	# Before the jury runs: recording a verdict moves the lesson on.
+	librarian_cli_lessons_judge_prompt "$id" "$PROJECT_REPO" > "${BATS_TEST_TMPDIR}/attended-prompt.txt" || return 1
+
+	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
+	mkdir -p "$STUB_BIN"
+	cat > "${STUB_BIN}/claude" <<'STUB'
+#!/usr/bin/env bash
+cat > "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
+printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.95}}'
+STUB
+	chmod +x "${STUB_BIN}/claude"
+	export PATH="${STUB_BIN}:${PATH}"
+
+	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
+
+	[ -f "${BATS_TEST_TMPDIR}/dispatched-prompt.txt" ] || return 1
+	# The CLI ends its output with a newline; the dispatch pipes it without one.
+	diff <(printf '%s' "$(cat "${BATS_TEST_TMPDIR}/attended-prompt.txt")") "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
 }
 
 # --- judge dispatch must be able to answer (ONL-168) ------------------------
@@ -778,7 +810,7 @@ STUB
 @test "the judge prompt says the candidate is self-contained" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public)
-	run librarian_lesson_auto_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
+	run librarian_lesson_judge_prompt "$(_candidate "$(_versioned)")" "$rubric"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"Do NOT use any tools"* ]] || return 1
 	[[ "$output" == *"self-contained"* ]]

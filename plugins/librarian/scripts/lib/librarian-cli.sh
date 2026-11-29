@@ -4,7 +4,8 @@
 # Exposes:
 #   librarian_cli list                         # one-line summary + table of pending proposals
 #   librarian_cli lessons list [--nominated]   # pending lesson queue, or the nominated ones
-#   librarian_cli lessons rubric <lesson_id>   # criteria + definitions to hand each judge
+#   librarian_cli lessons rubric <lesson_id>   # criteria + definitions, for inspection
+#   librarian_cli lessons judge-prompt <lesson_id>  # the whole prompt to hand each judge
 #   librarian_cli lessons reobserve <lesson_id|--all>  # re-read pending candidates' versions
 #   librarian_cli show <proposal_id>           # full proposal body + provenance + conflict state
 #   librarian_cli accept <proposal_id>         # write to typed memory store, mark accepted
@@ -518,7 +519,7 @@ librarian_cli_lessons_show() {
 	' "$path"
 }
 
-# Usage: librarian_cli_lessons_nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]
+# Usage: librarian_cli_lessons_nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--drop ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]
 #
 # Named flags only, and an unknown one is refused: this verb commits a lesson
 # toward leaving this machine, so a typo'd flag must never fall through to the
@@ -531,12 +532,12 @@ librarian_cli_lessons_nominate() {
 	local lesson_id="${1:-}"
 	local visibility="${2:-}"
 	[[ -z "$lesson_id" || -z "$visibility" ]] && {
-		printf 'usage: librarian_cli lessons nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]\n'
+		printf 'usage: librarian_cli lessons nominate <lesson_id> <private|org|public> [--version ENTRY=VERSION]... [--topic ENTRY]... [--drop ENTRY]... [--claim TEXT] [--rationale TEXT] [cwd]\n'
 		return 1
 	}
 	shift 2
 
-	local cwd="" versions='{}' topics='[]'
+	local cwd="" versions='{}' topics='[]' drops='[]'
 	local claim="" claim_given=0 rationale="" rationale_given=0 pair
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -555,6 +556,14 @@ librarian_cli_lessons_nominate() {
 					return 1
 				fi
 				topics=$(printf '%s' "$topics" | jq -c --arg e "$2" '. + [$e]') || return 1
+				shift 2
+				;;
+			--drop)
+				if [[ -z "${2:-}" ]]; then
+					printf -- '--drop takes an entry from the stack.\n' >&2
+					return 1
+				fi
+				drops=$(printf '%s' "$drops" | jq -c --arg e "$2" '. + [$e]') || return 1
 				shift 2
 				;;
 			--claim | --rationale)
@@ -595,7 +604,7 @@ librarian_cli_lessons_nominate() {
 	[[ -z "$key" ]] && { printf 'No project key resolvable from this directory.\n'; return 1; }
 
 	librarian_lesson_nominate "$key" "$lesson_id" "$visibility" "$versions" "$topics" \
-		"$claim" "$rationale" || return 1
+		"$claim" "$rationale" "$drops" || return 1
 	printf 'Nominated %s at %s visibility.\n' "$lesson_id" "$visibility"
 }
 
@@ -1140,23 +1149,15 @@ librarian_cli_lessons_veto() {
 	return 0
 }
 
-# Print the criteria, with their definitions, that the attended judge walk hands
-# each judge for a visibility. Same renderer as the unattended prompt, so the
-# two panels cannot score two different questions under one criterion name
-# (ecosystem-1z07vm.6).
+# The rubric a lesson's verdict will be recorded against, as JSON, or a
+# one-line reason it has none (and exit 1). `lessons rubric` and `lessons
+# judge-prompt` both resolve through here, so the criteria a judge is shown
+# and the ones the recorder checks cannot come from two resolutions.
 #
-# Given a lesson id, it resolves the rubric the recorder will check that lesson
-# against: visibility AND asserted_by, the same pair librarian_lesson_judge
-# reads. A bare visibility resolves the human rubric. With lesson_auto on, the
-# confirmed queue the walk reads holds model-asserted lessons too, and handing
-# those the human org rubric left `disclosure` unscored, so every one came
-# back UNJUDGED (ONL-208). The walk passes the id.
-#
-# Usage: librarian_cli_lessons_rubric <lesson_id|org|public> [cwd]
-librarian_cli_lessons_rubric() {
+# Usage: _librarian_cli_lesson_rubric <lesson_id|org|public> [cwd]
+_librarian_cli_lesson_rubric() {
 	local target="${1:-}"
 	local cwd="${2:-}"
-	[[ -z "$target" ]] && { printf 'usage: librarian_cli lessons rubric <lesson_id|org|public>\n'; return 1; }
 
 	local visibility asserted_by="human"
 	case "$target" in
@@ -1178,16 +1179,67 @@ librarian_cli_lessons_rubric() {
 		return 1
 	fi
 
-	local rubric_id rubric
+	local rubric_id
 	rubric_id=$(librarian_lesson_rubric_id_for_visibility "$visibility" "$asserted_by") || {
 		printf 'Lesson %s has an unrecognized visibility: %s\n' "$target" "$visibility"
 		return 1
 	}
-	rubric=$(librarian_lesson_rubric_get "$rubric_id") || {
+	librarian_lesson_rubric_get "$rubric_id" || {
 		printf 'rubric %s is not defined in config.\n' "$rubric_id"
 		return 1
 	}
+}
+
+# Print a rubric's criteria, with their definitions, for inspection. It is not
+# what judges are handed: the attended walk gives them `lessons judge-prompt`.
+# Same renderer as the unattended prompt, so the two panels cannot score two
+# different questions under one criterion name (ecosystem-1z07vm.6).
+#
+# Given a lesson id, it resolves the rubric the recorder will check that lesson
+# against: visibility AND asserted_by, the same pair librarian_lesson_judge
+# reads. A bare visibility resolves the human rubric. With lesson_auto on, the
+# confirmed queue holds model-asserted lessons too, whose rubric adds
+# `disclosure` even at org (ONL-208).
+#
+# Usage: librarian_cli_lessons_rubric <lesson_id|org|public> [cwd]
+librarian_cli_lessons_rubric() {
+	local target="${1:-}"
+	local cwd="${2:-}"
+	[[ -z "$target" ]] && { printf 'usage: librarian_cli lessons rubric <lesson_id|org|public>\n'; return 1; }
+
+	local rubric
+	rubric=$(_librarian_cli_lesson_rubric "$target" "$cwd") || { printf '%s\n' "$rubric"; return 1; }
 	librarian_lesson_rubric_render_criteria "$rubric"
+}
+
+# The whole prompt a judge is handed for one lesson: the same text the
+# unattended jury is dispatched with (librarian_lesson_judge_prompt), so the
+# attended walk's judges also see observed_on, unresolved and what the scope
+# kind means. A prompt the agent assembled itself left those out, and judges
+# then scored a range derived by D4 as too narrow (ONL-316).
+#
+# Usage: librarian_cli_lessons_judge_prompt <lesson_id> [cwd]
+librarian_cli_lessons_judge_prompt() {
+	local lesson_id="${1:-}"
+	local cwd="${2:-}"
+	[[ -z "$lesson_id" ]] && { printf 'usage: librarian_cli lessons judge-prompt <lesson_id>\n'; return 1; }
+	case "$lesson_id" in
+		private | org | public | --*)
+			printf 'judge-prompt takes a lesson id; the prompt carries the lesson itself.\n'
+			return 1
+			;;
+	esac
+
+	local rubric
+	rubric=$(_librarian_cli_lesson_rubric "$lesson_id" "$cwd") || { printf '%s\n' "$rubric"; return 1; }
+
+	local key path candidate prompt
+	_librarian_cli_project_key key "$cwd"
+	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
+	candidate=$(jq -c '.candidate // empty' "$path" 2>/dev/null)
+	prompt=$(librarian_lesson_judge_prompt "$candidate" "$rubric")
+	[[ -z "$prompt" ]] && { printf 'Lesson %s has no candidate to judge.\n' "$lesson_id"; return 1; }
+	printf '%s\n' "$prompt"
 }
 
 librarian_cli_lessons() {
@@ -1209,6 +1261,7 @@ librarian_cli_lessons() {
 		reobserve) librarian_cli_lessons_reobserve "$@" ;;
 		status) librarian_cli_lessons_status "$@" ;;
 		rubric) librarian_cli_lessons_rubric "$@" ;;
+		judge-prompt) librarian_cli_lessons_judge_prompt "$@" ;;
 		*) printf 'unknown lessons action: %s\n' "$verb"; return 2 ;;
 	esac
 }

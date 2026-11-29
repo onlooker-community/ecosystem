@@ -169,6 +169,20 @@ _LESSON_RUBRICS=(lesson-promotion lesson-promotion-public lesson-promotion-publi
 	[[ "$d" == *"caveat"* ]]
 }
 
+@test "scope_accuracy says a narrow derived range is not a defect (ADR-005 D8)" {
+	# A D4 range is derived from the one version observed, so it is narrower
+	# than most claims hold. Asking for "neither broader nor narrower" failed
+	# every such lesson on scope. The test that a criterion means the same thing
+	# in every rubric keeps the other two copies identical to this one.
+	local d
+	d=$(librarian_lesson_rubric_get lesson-promotion-public \
+		| jq -r '.criteria[] | select(.name == "scope_accuracy") | .description')
+	[[ "$d" == *"observed_on"* ]] || return 1
+	[[ "$d" == *"is not a defect"* ]] || return 1
+	[[ "$d" == *"a tool the claim does not depend on"* ]] || return 1
+	[[ "$d" != *"narrower than the lesson holds"* ]]
+}
+
 @test "the criteria renderer gives each criterion its weight, floor and definition" {
 	run librarian_lesson_rubric_render_criteria "$(librarian_lesson_rubric_get lesson-promotion-public)"
 	[ "$status" -eq 0 ] || return 1
@@ -896,12 +910,13 @@ _shipped_rubric() {
 	# matches the rubric. Assert the actual names, read from config.
 	#
 	# Since 1z07vm.6 the walk no longer spells the names out; it hands judges
-	# the output of `lessons rubric`. So the guard is that the walk routes
-	# through that verb, and that the verb names every criterion.
+	# the output of `lessons judge-prompt`, which embeds `lessons rubric`'s
+	# rendering. So the guard is that the walk routes through the prompt verb,
+	# and that the rubric verb names every criterion.
 	local skill name rendered
 	skill="${REPO_ROOT}/plugins/librarian/skills/librarian/SKILL.md"
 	grep -q 'criterion_scores' "$skill" || return 1
-	grep -q 'librarian_cli lessons rubric' "$skill" || return 1
+	grep -q 'librarian_cli lessons judge-prompt' "$skill" || return 1
 	rendered=$(librarian_cli lessons rubric public) || return 1
 
 	while IFS= read -r name; do
