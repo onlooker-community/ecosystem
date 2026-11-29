@@ -80,7 +80,7 @@ librarian_lesson_rubric_get() {
 #
 # The one place a judge learns what a criterion MEANS. Both panels read it: the
 # unattended prompt (librarian_lesson_judge_prompt) and the attended walk,
-# through `librarian_cli lessons rubric`. Before it existed the unattended
+# through `librarian_cli lessons judge-prompt`. Before it existed the unattended
 # prompt sent bare names, and in the 2026-10-17 baseline both judges read
 # `disclosure` as "acknowledges caveats" instead of a leak check, flooring all
 # 10 candidates (ecosystem-1z07vm.6).
@@ -101,9 +101,10 @@ librarian_lesson_rubric_render_criteria() {
 
 # Build the judge prompt for one candidate against one rubric.
 #
-# Shared by librarian_lesson_auto_judge_one, the attended walk (librarian_cli lessons judge-prompt) and the measurement harness
-# (scripts/measure-lesson-transform.sh), so every one of them scores candidates against the SAME text
-# production dispatches. A harness carrying its own copy would measure a prompt
+# Shared by librarian_lesson_auto_judge_one, the attended walk (librarian_cli
+# lessons judge-prompt) and the measurement harness
+# (scripts/measure-lesson-transform.sh), so every one of them scores candidates
+# against the SAME text production dispatches. A harness carrying its own copy would measure a prompt
 # nobody runs, and would keep reporting the old pass rates after this one is
 # changed — which is precisely what ONL-110's children set out to change.
 # test/bats/librarian-lesson-auto.bats pins the two together by diffing the

@@ -4,7 +4,8 @@
 # Exposes:
 #   librarian_cli list                         # one-line summary + table of pending proposals
 #   librarian_cli lessons list [--nominated]   # pending lesson queue, or the nominated ones
-#   librarian_cli lessons rubric <lesson_id>   # criteria + definitions to hand each judge
+#   librarian_cli lessons rubric <lesson_id>   # criteria + definitions, for inspection
+#   librarian_cli lessons judge-prompt <lesson_id>  # the whole prompt to hand each judge
 #   librarian_cli lessons reobserve <lesson_id|--all>  # re-read pending candidates' versions
 #   librarian_cli show <proposal_id>           # full proposal body + provenance + conflict state
 #   librarian_cli accept <proposal_id>         # write to typed memory store, mark accepted
@@ -1148,19 +1149,6 @@ librarian_cli_lessons_veto() {
 	return 0
 }
 
-# Print the criteria, with their definitions, that the attended judge walk hands
-# each judge for a visibility. Same renderer as the unattended prompt, so the
-# two panels cannot score two different questions under one criterion name
-# (ecosystem-1z07vm.6).
-#
-# Given a lesson id, it resolves the rubric the recorder will check that lesson
-# against: visibility AND asserted_by, the same pair librarian_lesson_judge
-# reads. A bare visibility resolves the human rubric. With lesson_auto on, the
-# confirmed queue the walk reads holds model-asserted lessons too, and handing
-# those the human org rubric left `disclosure` unscored, so every one came
-# back UNJUDGED (ONL-208). The walk passes the id.
-#
-# Usage: librarian_cli_lessons_rubric <lesson_id|org|public> [cwd]
 # The rubric a lesson's verdict will be recorded against, as JSON, or a
 # one-line reason it has none (and exit 1). `lessons rubric` and `lessons
 # judge-prompt` both resolve through here, so the criteria a judge is shown
@@ -1202,6 +1190,18 @@ _librarian_cli_lesson_rubric() {
 	}
 }
 
+# Print a rubric's criteria, with their definitions, for inspection. It is not
+# what judges are handed: the attended walk gives them `lessons judge-prompt`.
+# Same renderer as the unattended prompt, so the two panels cannot score two
+# different questions under one criterion name (ecosystem-1z07vm.6).
+#
+# Given a lesson id, it resolves the rubric the recorder will check that lesson
+# against: visibility AND asserted_by, the same pair librarian_lesson_judge
+# reads. A bare visibility resolves the human rubric. With lesson_auto on, the
+# confirmed queue holds model-asserted lessons too, whose rubric adds
+# `disclosure` even at org (ONL-208).
+#
+# Usage: librarian_cli_lessons_rubric <lesson_id|org|public> [cwd]
 librarian_cli_lessons_rubric() {
 	local target="${1:-}"
 	local cwd="${2:-}"

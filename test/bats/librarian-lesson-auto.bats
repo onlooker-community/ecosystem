@@ -602,9 +602,10 @@ STUB
 
 # --- judge prompt builder (ONL-110) -----------------------------------------
 #
-# The prompt is extracted so the measurement harness
-# (plugins/librarian/scripts/measure-lesson-transform.sh) scores candidates
-# against the SAME text production dispatches. A harness carrying its own copy
+# One builder is shared by the unattended jury, the attended walk (`lessons
+# judge-prompt`) and the measurement harness
+# (plugins/librarian/scripts/measure-lesson-transform.sh), so all three score
+# candidates against the SAME text production dispatches. A harness carrying its own copy
 # measures a prompt nobody runs, which is the failure mode these tests exist to
 # prevent -- see the last test in this block.
 

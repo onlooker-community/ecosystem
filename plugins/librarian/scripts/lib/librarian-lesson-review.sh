@@ -453,7 +453,7 @@ librarian_lesson_nominate() {
 	observation=$(printf '%s' "$candidate" | jq -c '{observed_on: (.evidence.observed_on // {}), unresolved: (.evidence.unresolved // [])}')
 	scope=$(librarian_lesson_scope_from_observation "$stack" "$observation")
 	if printf '%s' "$scope" | jq -e '.kind == "unscoped"' >/dev/null 2>&1; then
-		printf 'No version in this lesson gives a range: a date or other non-semver version is kept as evidence but cannot scope it (D4). Give an X.Y version with --version, or move the entry to topics with --topic.\n' >&2
+		printf 'No version in this lesson gives a range: a date or other non-semver version is kept as evidence but cannot scope it (D4). Give an X.Y version with --version, move the entry to topics with --topic, or drop it with --drop if the lesson does not depend on it.\n' >&2
 		return 1
 	fi
 	candidate=$(printf '%s' "$candidate" | jq -c --argjson sc "$scope" '.applies_to.scope = $sc') || return 1

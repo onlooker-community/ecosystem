@@ -159,6 +159,7 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
   [ "$status" -eq 1 ] || return 1
   grep -qF "non-semver" "$ERR" || return 1
   grep -qF -e "--topic" "$ERR" || return 1
+  grep -qF -e "--drop" "$ERR" || return 1
   cmp "${BATS_TEST_TMPDIR}/before.json" "$(_file "$id")"
 }
 

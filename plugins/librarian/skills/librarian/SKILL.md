@@ -131,8 +131,12 @@ For `lessons judge`, run the jury over nominated candidates. A nominated lesson'
      jury; that is what makes cost scale with intent rather than artifact volume.
    - Otherwise run `librarian_cli lessons judge-prompt <id>` and spawn **both**
      `tribunal-judge-standard` and `tribunal-judge-adversarial` with the Task
-     tool. Hand each that output **verbatim** as its whole prompt, adding only
-     which judge it is. It is the prompt the unattended jury is dispatched
+     tool. Hand each that output **verbatim** as its whole prompt, adding one
+     line: tell each judge its `judge_type` is exactly `standard` (for
+     `tribunal-judge-standard`) or `adversarial` (for
+     `tribunal-judge-adversarial`). The prompt's own `judge_type` line is a
+     placeholder, and a judge that echoes it or answers `standard` twice fails
+     the recorder's panel check and the lesson comes back unjudged. It is the prompt the unattended jury is dispatched
      with: the candidate with its `observed_on` and `unresolved`, what its
      scope kind means (a versioned range is derived from the observed version
      by a fixed rule, D4), and every rubric criterion with its weight, floor

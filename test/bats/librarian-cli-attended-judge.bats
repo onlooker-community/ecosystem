@@ -172,3 +172,15 @@ _verdicts_for() {
 	grep -q 'librarian_cli lessons judge-prompt <id>' "$skill" || return 1
 	! grep -q 'librarian_cli lessons rubric <org|public>' "$skill"
 }
+
+@test "the walk tells each judge its exact judge_type, since the prompt's is a placeholder" {
+	# The shared template carries the literal "standard|adversarial". The
+	# unattended path stamps judge_type after dispatch; the walk keeps verdicts
+	# verbatim, so the judge must be told which one it is.
+	local skill="${PLUGIN_ROOT}/skills/librarian/SKILL.md"
+	local step
+	step=$(grep -A8 'lessons judge-prompt <id>` and spawn' "$skill")
+	printf '%s' "$step" | grep -q 'judge_type' || return 1
+	printf '%s' "$step" | grep -q 'exactly `standard`' || return 1
+	printf '%s' "$step" | grep -q '`adversarial`' || return 1
+}

@@ -414,6 +414,9 @@ librarian_lesson_auto_judge_one() {
 	[[ -f "$path" ]] || { printf 'unavailable'; return 0; }
 	candidate=$(jq -c '.candidate' "$path" 2>/dev/null) || { printf 'unavailable'; return 0; }
 	visibility=$(jq -r '.visibility // ""' "$path" 2>/dev/null)
+	# Hardcoded `model`: the caller passes only asserted_by == "model" lessons. A
+	# new caller must resolve asserted_by from the proposal, as
+	# _librarian_cli_lesson_rubric does.
 	rubric_id=$(librarian_lesson_rubric_id_for_visibility "$visibility" model) || { printf 'unavailable'; return 0; }
 	[[ -z "$rubric_id" ]] && { printf 'unavailable'; return 0; }
 	rubric=$(librarian_lesson_rubric_get "$rubric_id") || { printf 'unavailable'; return 0; }
