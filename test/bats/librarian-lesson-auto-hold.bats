@@ -19,7 +19,7 @@ setup() {
 
 	for lib in librarian-config onlooker-project-key librarian-ulid \
 		librarian-storage librarian-emit librarian-lesson-storage \
-		librarian-lesson-validate librarian-author-key librarian-lesson-review \
+		librarian-lesson-validate librarian-author-key librarian-lesson-scope librarian-lesson-review \
 		librarian-lesson-rubric librarian-lesson-judge librarian-lesson-promote \
 		librarian-lesson-transform librarian-lesson-auto librarian-cli; do
 		# shellcheck disable=SC1091
@@ -113,23 +113,17 @@ _proposal() { printf '%s' "${LESSONS_DIR}/proposals/$1.json"; }
 	jq -e '.status == "pending" and .auto_hold.by == "withdraw"' "$(_proposal "$id")" >/dev/null
 }
 
-@test "a human confirm clears the hold" {
-	id=$(_seed_parked "c")
-	librarian_cli lessons defer "$id" "$PROJECT_REPO" >/dev/null
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
-	jq -e '.status == "confirmed" and (has("auto_hold") | not)' "$(_proposal "$id")" >/dev/null
-}
-
-# confirm writes through two branches, with and without a justification, and
-# each must drop the hold. A versioned candidate takes the plain one.
-@test "a human confirm without a justification clears the hold too" {
+# Nominate derives the scope from what Observe read, so the seed carries it.
+@test "a person's nominate clears the hold" {
 	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "c" | jq -c '.applies_to.scope = {kind: "versioned", versions: {vite: "<6"}}')" \
+		"$(_candidate "c" '{"kind":"versioned","versions":{"vite":">=5.4.21 <6"}}' | jq -c \
+			'.evidence.observed_on = {vite: {version: "5.4.21", source: "manifest", basis: "head"}}
+			 | .evidence.unresolved = []')" \
 		"01KZ45MKAM734ZS7JK24D2DK0R")
-	librarian_cli lessons defer "$id" "$PROJECT_REPO" >/dev/null
+	librarian_cli lessons defer "$id" "$PROJECT_REPO" >/dev/null || return 1
 	jq -e 'has("auto_hold")' "$(_proposal "$id")" >/dev/null || return 1
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org
-	jq -e '.status == "confirmed" and (has("auto_hold") | not)' "$(_proposal "$id")" >/dev/null
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]' || return 1
+	jq -e '(has("auto_hold") | not) and .status == "confirmed"' "$(_proposal "$id")" >/dev/null
 }
 
 @test "lessons show says when a candidate is held, and by which verb" {

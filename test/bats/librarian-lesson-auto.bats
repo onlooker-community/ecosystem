@@ -89,23 +89,6 @@ _enable_auto() {
 	librarian_config_load "$PROJECT_REPO"
 }
 
-@test "confirm records asserted_by human by default" {
-	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
-	jq -e '.asserted_by == "human"' "${LESSONS_DIR}/proposals/${id}.json"
-}
-
-@test "confirm records asserted_by model when told" {
-	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version" model
-	jq -e '.asserted_by == "model"' "${LESSONS_DIR}/proposals/${id}.json"
-	jq -e '.candidate.applies_to.scope.kind == "version_independent"
-	   and (.candidate.applies_to.scope | has("versions") | not)' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-}
-
 @test "rubric selection is unchanged for a human assertion" {
 	_auto_setup
 	run librarian_lesson_rubric_id_for_visibility public

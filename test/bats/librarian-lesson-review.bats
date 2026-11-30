@@ -165,122 +165,55 @@ _seed_observed() {
 			'length == 1 and .[0].id == $a and .[0].id != $b' >/dev/null
 }
 
-@test "confirm records status and visibility on the proposal" {
+@test "nominate records status and visibility on the proposal" {
 	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	id=$(_seed_observed)
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	[ "$status" -eq 0 ]
 	jq -e '.status == "confirmed" and .visibility == "org"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "confirm accepts a no_stack candidate at private with no justification" {
+@test "nominate accepts a no_stack candidate at private" {
 	_review_setup
 	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
 		"$(_candidate '{"kind":"no_stack"}' | jq -c '.applies_to.stack = []')" \
 		"01KZ45MKAM734ZS7JK24D2DK0R")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private"
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "private" '{}' '[]'
 	[ "$status" -eq 0 ] || return 1
 	jq -e '.status == "confirmed" and .visibility == "private"
 	   and .candidate.applies_to.scope.kind == "no_stack"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "confirm refuses a justification for a no_stack candidate, saying why" {
-	# No tool means no version, so a justification has nothing to be about.
-	# Without this refusal the candidate declined as a bare schema_invalid.
+@test "nominate refuses an empty visibility and leaves the proposal pending" {
 	_review_setup
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate '{"kind":"no_stack"}' | jq -c '.applies_to.stack = []')" \
-		"01KZ45MKAM734ZS7JK24D2DK0R")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_observed)
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "" '{}' '[]'
 	[ "$status" -ne 0 ] || return 1
-	[[ "$output" == *"this lesson names no tool, so it has no version to justify: confirm it without --justification"* ]] || return 1
-	jq -e '.status == "pending" and .candidate.applies_to.scope.kind == "no_stack"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "the no_stack justification refusal goes to stderr, not stdout" {
-	_review_setup
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate '{"kind":"no_stack"}' | jq -c '.applies_to.stack = []')" \
-		"01KZ45MKAM734ZS7JK24D2DK0R")
-	local out err
-	err="${BATS_TEST_TMPDIR}/err"
-	out=$(librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless" 2>"$err") && return 1
-	[ -z "$out" ] || return 1
-	grep -qF "names no tool, so it has no version to justify" "$err"
-}
-
-@test "confirm refuses an empty visibility and leaves the proposal pending" {
-	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" ""
-	[ "$status" -ne 0 ]
+	[[ "$output" == *"visibility must be one of: private, org, public"* ]] || return 1
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "confirm refuses an unknown visibility" {
+@test "nominate refuses an unknown visibility" {
 	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "everyone"
-	[ "$status" -ne 0 ]
+	id=$(_seed_observed)
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "everyone" '{}' '[]'
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"visibility must be one of: private, org, public"* ]] || return 1
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "confirm with a justification rewrites scope to version_independent" {
+@test "nominate refuses a candidate that fails the confirmed validator" {
 	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	[ "$status" -eq 0 ]
-	jq -e '.candidate.applies_to.scope.kind == "version_independent"
-	       and (.candidate.applies_to.scope.justification | length) > 0' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "confirm refuses version_independent at private visibility" {
-	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private" "stable across versions."
-	[ "$status" -ne 0 ]
-	jq -e '.status == "pending" and .candidate.applies_to.scope.kind == "versioned"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "confirm refuses a candidate that already carries version_independent scope at private visibility" {
-	_review_setup
-	# Seeded directly with version_independent scope and no justification
-	# argument on this call — librarian_lesson_write_proposal performs no
-	# validation, so this is reachable without going through the input-side
-	# guard at all. The guard must key on the resulting state, not on
-	# whether THIS call passed a justification.
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "$(_indep)")" "01KZ45MKAM734ZS7JK24D2DK0R")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private"
-	[ "$status" -ne 0 ]
-	jq -e '.status == "pending" and .candidate.applies_to.scope.kind == "version_independent"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "confirm accepts a candidate that already carries version_independent scope at org visibility" {
-	_review_setup
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "$(_indep)")" "01KZ45MKAM734ZS7JK24D2DK0R")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
-	[ "$status" -eq 0 ]
-	jq -e '.status == "confirmed" and .candidate.applies_to.scope.kind == "version_independent"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "confirm refuses a candidate that fails the confirmed validator" {
-	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	# Corrupt the stored candidate so validation must reject it.
 	tmp="${BATS_TEST_TMPDIR}/bad.json"
 	jq '.candidate.evidence.resolution = ""' "${LESSONS_DIR}/proposals/${id}.json" > "$tmp"
 	mv "$tmp" "${LESSONS_DIR}/proposals/${id}.json"
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
-	[ "$status" -ne 0 ]
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"Candidate does not validate; not nominated."* ]] || return 1
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
@@ -313,7 +246,7 @@ _seed_observed() {
 	[ ! -f "${LESSONS_DIR}/declined.jsonl" ]
 }
 
-@test "confirming never invokes a model" {
+@test "nominating never invokes a model" {
 	_review_setup
 	# A claude on PATH that fails loudly if called at all.
 	stub="${BATS_TEST_TMPDIR}/bin"
@@ -322,8 +255,8 @@ _seed_observed() {
 	chmod +x "${stub}/claude"
 	PATH="${stub}:${PATH}"
 
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "public"
+	id=$(_seed_observed)
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "public" '{}' '[]'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"MODEL WAS INVOKED"* ]] || return 1
 	jq -e '.status == "confirmed"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
@@ -338,33 +271,35 @@ _seed_observed() {
 	printf '%s' "$output" | jq -e --arg c "$c" 'length == 1 and .[0].id == $c' >/dev/null
 }
 
-@test "confirming an already-confirmed lesson with the same visibility succeeds and does not write twice" {
+@test "nominating an already-nominated lesson with the same visibility succeeds and does not write twice" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	id=$(_seed_observed)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 	before=$(cat "${LESSONS_DIR}/proposals/${id}.json")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	[ "$status" -eq 0 ]
 	after=$(cat "${LESSONS_DIR}/proposals/${id}.json")
 	[ "$before" = "$after" ]
 }
 
-@test "confirming an already-confirmed lesson with a different visibility is refused" {
+@test "nominating an already-nominated lesson with a different visibility is refused" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "public"
-	[ "$status" -ne 0 ]
+	id=$(_seed_observed)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "public" '{}' '[]'
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"is already confirmed; visibility or scope differs from the request."* ]] || return 1
 	jq -e '.status == "confirmed" and .visibility == "org"' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "confirming a passed lesson is refused" {
+@test "nominating a passed lesson is refused" {
 	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	librarian_lesson_pass "$PROJECT_KEY" "$id"
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
-	[ "$status" -ne 0 ]
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
+	[ "$status" -ne 0 ] || return 1
+	[[ "$output" == *"was passed on; it cannot be confirmed."* ]] || return 1
 	jq -e '.status == "passed"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
@@ -400,44 +335,6 @@ _seed_observed() {
 	printf '%s' "$output" | jq -e --arg id "$id" 'length == 1 and .[0].id == $id' >/dev/null
 }
 
-@test "confirming with a justification stores scope with exactly kind and justification, no versions key surviving" {
-	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	[ "$status" -eq 0 ]
-	jq -e '.candidate.applies_to.scope | keys == ["justification", "kind"]' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "the stored candidate still passes the confirmed validator after a version_independent confirm" {
-	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	stored=$(jq -c '.candidate' "${LESSONS_DIR}/proposals/${id}.json")
-	run librarian_lesson_validate_confirmed "$stored"
-	[ "$status" -eq 0 ]
-}
-
-@test "an identical repeat confirm with a justification is idempotent and succeeds" {
-	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	before=$(cat "${LESSONS_DIR}/proposals/${id}.json")
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	[ "$status" -eq 0 ]
-	after=$(cat "${LESSONS_DIR}/proposals/${id}.json")
-	[ "$before" = "$after" ]
-}
-
-@test "a repeat confirm with a different justification is refused" {
-	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "a completely different justification."
-	[ "$status" -ne 0 ]
-	jq -e '.candidate.applies_to.scope.justification == "git behavior is stable across versions."' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
 
 _cli_setup() {
 	_review_setup
@@ -672,15 +569,6 @@ _set_status() {
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
 }
 
-@test "a justification confirm still threads through to a version_independent rewrite" {
-	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" org "git behavior is stable across versions." human
-	[ "$status" -eq 0 ]
-	jq -e '.candidate.applies_to.scope.kind == "version_independent"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
 @test "lessons nominate refuses an unknown flag instead of swallowing it" {
 	_cli_setup
 	id=$(_seed_observed)
@@ -745,17 +633,17 @@ _set_status() {
 	[ "$status" -eq 0 ]
 }
 
-@test "confirm without a justification writes no snapshot" {
+@test "nominate with no edit writes no snapshot" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	run jq -e 'has("candidate_before_confirm")' "${LESSONS_DIR}/proposals/${id}.json"
 	[ "$status" -ne 0 ]
 }
 
-@test "confirm without a justification clears a snapshot the proposal arrived with" {
+@test "nominate with no edit clears a snapshot the proposal arrived with" {
 	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	# Nothing in the shipped verbs writes this field onto a pending proposal
 	# today, so seed it directly. The invariant unconfirm leans on is "absence
 	# means the candidate was never mutated" — a stale snapshot surviving a
@@ -767,22 +655,13 @@ _set_status() {
 		"${LESSONS_DIR}/proposals/${id}.json" > "$tmp"
 	mv "$tmp" "${LESSONS_DIR}/proposals/${id}.json"
 
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	jq -e 'has("candidate_before_confirm") | not' \
 		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
 
 	# And the harm it would have caused: unconfirm must find nothing to restore.
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 	run jq -e '.candidate.applies_to.scope.kind == "versioned"' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-	[ "$status" -eq 0 ]
-}
-
-@test "confirm with a justification snapshots the pre-rewrite candidate" {
-	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git aborts on a dirty tree regardless of version"
-	run jq -e '.candidate_before_confirm.applies_to.scope.kind == "versioned"' \
 		"${LESSONS_DIR}/proposals/${id}.json"
 	[ "$status" -eq 0 ]
 }
@@ -798,13 +677,15 @@ _set_status() {
 	[ "$status" -eq 0 ]
 }
 
-@test "the round trip leaves the proposal byte-identical to its pre-confirm state" {
+@test "the round trip leaves the proposal byte-identical to its pre-nominate state" {
 	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	before="${BATS_TEST_TMPDIR}/before.json"
 	cp "${LESSONS_DIR}/proposals/${id}.json" "$before"
 
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "public" "git behavior is stable across versions"
+	# A claim edit is what makes nominate rewrite the candidate, so it is what
+	# unconfirm has to restore.
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "public" '{}' '[]' "corrected claim" "corrected rationale"
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 
 	# Except for one field unconfirm adds on purpose: the hold that keeps the
@@ -815,45 +696,14 @@ _set_status() {
 	[ "$status" -eq 0 ]
 }
 
-@test "unconfirm restores versioned scope after a justification confirm" {
+@test "after unconfirm a fresh nominate at a different visibility succeeds" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "stable across versions"
-	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
-	run jq -e '.candidate.applies_to.scope.kind == "versioned"
-	           and (has("candidate_before_confirm") | not)' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-	[ "$status" -eq 0 ]
-}
-
-@test "after unconfirm a fresh confirm at a different visibility succeeds" {
-	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	seed_confirmed_lesson "$PROJECT_KEY" "$id" "public"
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private"
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "private" '{}' '[]'
 	[ "$status" -eq 0 ]
 	run jq -e '.status == "confirmed" and .visibility == "private"' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-	[ "$status" -eq 0 ]
-}
-
-@test "after unconfirm a justification confirm can be redone at private visibility" {
-	_review_setup
-	id=$(_seed_pending)
-	# The composite the design actually argues for. A justification rewrites
-	# scope to version_independent, and private refuses that scope — so without
-	# the snapshot restore this last confirm is refused for a rewrite the user
-	# already took back, trading one dead end for another. The plain-confirm
-	# case above still passes with the snapshot mechanism deleted entirely;
-	# this one does not.
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "public" \
-		"git aborts on a dirty tree regardless of version"
-	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private"
-	[ "$status" -eq 0 ]
-	run jq -e '.status == "confirmed" and .visibility == "private"
-	           and .candidate.applies_to.scope.kind == "versioned"' \
 		"${LESSONS_DIR}/proposals/${id}.json"
 	[ "$status" -eq 0 ]
 }
@@ -1012,13 +862,13 @@ _set_status() {
 	# write lands somewhere else first, so spy on the rename.
 	_review_setup
 	local id
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 
 	local marker="${BATS_TEST_TMPDIR}/mv-called"
 	rm -f "$marker"
 	mv() { printf '%s -> %s\n' "$1" "$2" >> "$marker"; command mv "$@"; }
 
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 
 	[ -f "$marker" ]
 	grep -q "proposals/${id}.json" "$marker" || return 1
@@ -1068,32 +918,6 @@ _set_status() {
 }
 
 # ── a parked candidate needs a human's scope before it goes anywhere ─────────
-
-@test "confirming a parked candidate without a justification is refused" {
-	_review_setup
-	id=$(_seed_pending_unscoped)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" org
-	[ "$status" -ne 0 ]
-	[[ "$output" == *"justification"* ]]
-}
-
-@test "confirming a parked candidate with a justification rewrites it to version_independent" {
-	_review_setup
-	id=$(_seed_pending_unscoped)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" org \
-		"release-please applies an unscoped footer to the whole manifest in every version."
-	[ "$status" -eq 0 ]
-	jq -e '.candidate.applies_to.scope.kind == "version_independent"
-	   and (.candidate.applies_to.scope | has("versions") | not)' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-}
-
-@test "a parked candidate cannot be confirmed private even with a justification" {
-	_review_setup
-	id=$(_seed_pending_unscoped)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" private "holds regardless of version"
-	[ "$status" -ne 0 ]
-}
 
 @test "lessons list marks a parked candidate" {
 	_cli_setup
@@ -1364,10 +1188,10 @@ SHIM
 
 _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 
-@test "confirm with an edited claim and rationale rewrites both on the candidate" {
+@test "nominate with an edited claim and rationale rewrites both on the candidate" {
 	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human \
+	id=$(_seed_observed)
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' \
 		"corrected claim" "corrected rationale"
 	[ "$status" -eq 0 ] || return 1
 	jq -e '.status == "confirmed"
@@ -1376,10 +1200,10 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 		"$(_proposal_path "$id")" >/dev/null
 }
 
-@test "confirm with an edit snapshots the transform's text so unconfirm can restore it" {
+@test "nominate with an edit snapshots the transform's text so unconfirm can restore it" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "corrected claim" ""
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "corrected claim" ""
 	jq -e '.candidate_before_confirm.claim == "c"' "$(_proposal_path "$id")" >/dev/null || return 1
 
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
@@ -1387,47 +1211,47 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 		"$(_proposal_path "$id")" >/dev/null
 }
 
-@test "confirm records which fields a person edited" {
+@test "nominate records which fields a person edited" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "" "corrected rationale"
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "" "corrected rationale"
 	jq -e '.confirm_edits.fields == ["rationale"] and (.confirm_edits.at | length) > 0' \
 		"$(_proposal_path "$id")" >/dev/null || return 1
 	# Only the edited field changes; the claim stays as the transform wrote it.
 	jq -e '.candidate.claim == "c"' "$(_proposal_path "$id")" >/dev/null
 }
 
-@test "confirm records both fields when both are edited, alongside a justification" {
+@test "nominate records both fields when both are edited" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions." human \
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' \
 		"corrected claim" "corrected rationale"
 	jq -e '.confirm_edits.fields == ["claim", "rationale"]
-	       and .candidate.applies_to.scope.kind == "version_independent"
+	       and .candidate.applies_to.scope.kind == "versioned"
 	       and .candidate_before_confirm.applies_to.scope.kind == "versioned"' \
 		"$(_proposal_path "$id")" >/dev/null
 }
 
-@test "a confirm with no edit records no edit" {
+@test "a nominate with no edit records no edit" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "git behavior is stable across versions."
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	run jq -e 'has("confirm_edits")' "$(_proposal_path "$id")"
 	[ "$status" -ne 0 ]
 }
 
 @test "unconfirm clears the edit record along with the snapshot" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "corrected claim" ""
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "corrected claim" ""
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 	run jq -e 'has("confirm_edits")' "$(_proposal_path "$id")"
 	[ "$status" -ne 0 ]
 }
 
-@test "a plain confirm clears an edit record the proposal arrived with" {
+@test "a plain nominate clears an edit record the proposal arrived with" {
 	_review_setup
-	id=$(_seed_pending)
+	id=$(_seed_observed)
 	# Seeded directly: no shipped verb leaves this on a pending proposal, but a
 	# stale one surviving a plain confirm would report an edit nobody made.
 	tmp="${BATS_TEST_TMPDIR}/stale.json"
@@ -1435,33 +1259,24 @@ _proposal_path() { printf '%s' "${LESSONS_DIR}/proposals/${1}.json"; }
 		"$(_proposal_path "$id")" > "$tmp"
 	mv "$tmp" "$(_proposal_path "$id")"
 
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]'
 	run jq -e 'has("confirm_edits")' "$(_proposal_path "$id")"
 	[ "$status" -ne 0 ]
 }
 
-@test "the model may not edit a claim or rationale at confirm" {
+@test "an identical repeat nominate with the same edit is idempotent" {
 	_review_setup
-	id=$(_seed_pending)
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" model "a model's claim" ""
-	[ "$status" -ne 0 ] || return 1
-	[[ "$output" == *"human"* ]] || return 1
-	jq -e '.status == "pending" and .candidate.claim == "c"' "$(_proposal_path "$id")" >/dev/null
-}
-
-@test "an identical repeat confirm with the same edit is idempotent" {
-	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "corrected claim" ""
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "corrected claim" ""
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "corrected claim" ""
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "corrected claim" ""
 	[ "$status" -eq 0 ]
 }
 
-@test "a repeat confirm with a different edit is refused" {
+@test "a repeat nominate with a different edit is refused" {
 	_review_setup
-	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "corrected claim" ""
-	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "org" "" human "another claim" ""
+	id=$(_seed_observed)
+	librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "corrected claim" ""
+	run librarian_lesson_nominate "$PROJECT_KEY" "$id" "org" '{}' '[]' "another claim" ""
 	[ "$status" -ne 0 ] || return 1
 	jq -e '.candidate.claim == "corrected claim"' "$(_proposal_path "$id")" >/dev/null
 }
