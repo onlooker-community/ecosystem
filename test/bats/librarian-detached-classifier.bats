@@ -398,14 +398,14 @@ STUBEOF
 }
 
 # ONL-118. The worker's EXIT trap is the only thing that releases its queue
-# lock, and three libs it calls used to replace that trap with their own
+# lock, and the model-calling libs it calls used to replace that trap with their own
 # prompt-file cleanup and then clear it with `trap - EXIT`. The worker happens
 # to call each of them through $(...), whose subshell keeps the change to
 # itself, so the release survived -- but only by accident of call form. Called
 # directly, any of them left the caller with no EXIT trap at all.
 @test "no model-calling lib disarms its caller's EXIT trap" {
 	local fn
-	for fn in librarian_classifier_call librarian_lesson_call librarian_lesson_auto_justify; do
+	for fn in librarian_classifier_call librarian_lesson_call; do
 		run bash -c '
 			source "$1/scripts/lib/librarian-config.sh"
 			source "$1/scripts/lib/librarian-classifier.sh"

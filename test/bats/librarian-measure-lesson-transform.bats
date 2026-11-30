@@ -70,8 +70,7 @@ _seed_artifact_unversioned() {
 # the manifest into its sandbox.
 #
 # Without one, Observe versions nothing, every stack entry is unresolved, and
-# D6 holds the candidate before any judge: auto_confirm_one answers
-# skipped:unresolved, exactly as production would.
+# D6 holds the candidate before any judge, exactly as production would.
 #
 # Usage: _register_repo <package> <version> [project_key]
 _register_repo() {

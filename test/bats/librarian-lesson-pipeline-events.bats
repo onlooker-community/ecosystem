@@ -74,7 +74,7 @@ _seed_versioned() {
 		"$(_candidate '{"kind":"versioned","versions":{"vite":"<6"}}')" "${1:-01KZ45MKAM734ZS7JK24D2DK0R}"
 }
 
-# Answers the justification prompt by marker, and each judge by --agent.
+# Answers each judge by --agent.
 _stub_claude() {
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$STUB_BIN"
@@ -89,15 +89,7 @@ pass='{"score":0.93,"passed":true,"judge_type":"TYPE","feedback_summary":"ok","c
 case "$agent" in
   tribunal-judge-standard|tribunal-judge-adversarial) printf '%s' "${pass//TYPE/x}" ; exit 0 ;;
 esac
-if [[ "$prompt" == *"refuse-with-reason"* ]]; then
-  printf '%s' "REFUSE: The claim names this repository's own plugin."
-elif [[ "$prompt" == *"refuse-bare"* ]]; then
-  printf '%s' 'REFUSE'
-elif [[ "$prompt" == *"say-nothing"* ]]; then
-  printf '%s' ''
-else
-  printf '%s' 'The failure is a property of the exec boundary, not of any release.'
-fi
+printf '%s' ''
 STUB
 	chmod +x "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
@@ -119,63 +111,12 @@ _verdict() {
 
 _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.97}'
 
-# --- librarian.lesson.asserted ----------------------------------------------
-
-@test "a model assertion emits asserted" {
-	_stub_claude
-	id=$(_seed_parked)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "confirmed:${id}" ] || return 1
-	[ "$(_count librarian.lesson.asserted)" = "1" ] || return 1
-	_events librarian.lesson.asserted \
-		| jq -e --arg id "$id" '.payload == {lesson_id: $id, outcome: "asserted"}' >/dev/null
-}
-
-@test "a refusal with a reason emits refused and says a reason was given, not what it was" {
-	_stub_claude
-	id=$(_seed_parked refuse-with-reason)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "declined:no_justification" ] || return 1
-	_events librarian.lesson.asserted \
-		| jq -e '.payload.outcome == "refused" and .payload.reason_given == true' >/dev/null || return 1
-	! grep -q "own plugin" "$EVENTS_LOG"
-}
-
-@test "a bare REFUSE emits refused with no reason given" {
-	_stub_claude
-	id=$(_seed_parked refuse-bare)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
-	_events librarian.lesson.asserted \
-		| jq -e '.payload.outcome == "refused" and .payload.reason_given == false' >/dev/null
-}
-
-@test "an empty model response emits unavailable" {
-	_stub_claude
-	id=$(_seed_parked say-nothing)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "unavailable" ] || return 1
-	_events librarian.lesson.asserted \
-		| jq -e '.payload.outcome == "unavailable" and (.payload | has("reason_given") | not)' >/dev/null
-}
-
-# The model is never asked (librarian-lesson-auto.bats pins that), but the
-# stage still asserted the candidate, so the bus hears one assertion.
-@test "a versioned candidate is confirmed and emits asserted" {
-	_stub_claude
-	id=$(_seed_versioned)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "confirmed:${id}" ] || return 1
-	[ "$(_count librarian.lesson.asserted)" = "1" ] || return 1
-	_events librarian.lesson.asserted \
-		| jq -e --arg id "$id" '.payload == {lesson_id: $id, outcome: "asserted"}' >/dev/null
-}
-
 # --- librarian.lesson.judged ------------------------------------------------
 
 @test "a juried approval emits judged with the asserter and aggregate score" {
 	_stub_claude
-	id=$(_seed_parked)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$output" = "judged:${id}" ] || return 1
 	[ "$(_count librarian.lesson.judged)" = "1" ] || return 1
@@ -265,8 +206,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 
 @test "a model-asserted approval is promoted with held true" {
 	_stub_claude
-	id=$(_seed_parked)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
 	[ -f "${LESSONS_DIR}/approved_held/${id}.json" ] || return 1
 	_events librarian.lesson.promoted \
@@ -384,18 +325,33 @@ _seed_held_via_promote() {
 
 # --- librarian.autojury.complete --------------------------------------------
 
-@test "the stage summary counts each outcome and what the cap deferred" {
+@test "a scan over pending candidates asserts nothing and reports zeros" {
 	_stub_claude
 	_enable_auto 1
-	_seed_parked "" 01M3B87J7046SJE5BECNMP670K >/dev/null
+	_seed_versioned >/dev/null
 	_seed_parked "" 01M3B87J7046SJE5BECNMP671Z >/dev/null
-	_seed_parked refuse-with-reason 01M3B87J7046SJE5BECNMP672Z >/dev/null
-	_seed_parked say-nothing 01M3B87J7046SJE5BECNMP673Z >/dev/null
+	run librarian_lesson_auto_stage "$PROJECT_KEY"
+	[ "$status" -eq 0 ] || return 1
+	[ "$(_count librarian.lesson.asserted)" = "0" ] || return 1
+	[ "$(_count librarian.autojury.complete)" = "1" ] || return 1
+	_events librarian.autojury.complete | jq -e '
+		.payload.asserted == 0 and .payload.refused == 0 and .payload.unavailable == 0
+		and .payload.juried == 0 and .payload.deferred_by_cap == 0
+		and .payload.duration_ms >= 0' >/dev/null
+}
+
+@test "the stage summary counts what it juried and what the cap deferred" {
+	_stub_claude
+	_enable_auto 1
+	a=$(_seed_versioned 01KZ45MKAM734ZS7JK24D2DK0R)
+	b=$(_seed_versioned 01M3B87J7046SJE5BECNMP671Z)
+	seed_confirmed_lesson "$PROJECT_KEY" "$a" org model || return 1
+	seed_confirmed_lesson "$PROJECT_KEY" "$b" org model || return 1
 	run librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$status" -eq 0 ] || return 1
 	[ "$(_count librarian.autojury.complete)" = "1" ] || return 1
 	_events librarian.autojury.complete | jq -e '
-		.payload.asserted == 2 and .payload.refused == 1 and .payload.unavailable == 1
+		.payload.asserted == 0 and .payload.refused == 0 and .payload.unavailable == 0
 		and .payload.juried == 1 and .payload.deferred_by_cap == 1
 		and .payload.duration_ms >= 0' >/dev/null
 }
@@ -422,9 +378,10 @@ _seed_held_via_promote() {
 @test "stage events carry the session the stage was given" {
 	_stub_claude
 	_enable_auto 1
-	_seed_parked >/dev/null
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	librarian_lesson_auto_stage "$PROJECT_KEY" "sess-worker-1"
-	for t in librarian.lesson.asserted librarian.lesson.judged \
+	for t in librarian.lesson.judged \
 		librarian.lesson.promoted librarian.autojury.complete; do
 		[ "$(_count "$t")" = "1" ] || return 1
 		_events "$t" | jq -e '.session_id == "sess-worker-1"' >/dev/null || return 1
@@ -437,7 +394,8 @@ _seed_held_via_promote() {
 	unset -f librarian_emit
 	_stub_claude
 	_enable_auto 1
-	id=$(_seed_parked)
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$status" -eq 0 ] || return 1
 	jq -e '.status == "approved"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
