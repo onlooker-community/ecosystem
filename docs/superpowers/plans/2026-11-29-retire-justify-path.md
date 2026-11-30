@@ -897,7 +897,7 @@ In `librarian_lesson_judge_prompt` (`librarian-lesson-rubric.sh`), delete the `v
 	# Any other kind, such as a stored version_independent, gets no framing.
 ```
 
-In `plugins/librarian/config.json`, remove ` For a version_independent scope, judge whether it is TRUE that the lesson holds regardless of version.` from all three `scope_accuracy` descriptions, including the leading space. The three descriptions must stay byte-identical. Check that they still parse:
+In `plugins/librarian/config.json`, remove the sentence `For a version_independent scope, judge whether it is TRUE that the lesson holds regardless of version.` from all three `scope_accuracy` descriptions, and the single space before it goes too. The three descriptions must stay byte-identical. Check that they still parse:
 
 ```bash
 jq '.librarian.lesson_judging.rubrics[].criteria[] | select(.name=="scope_accuracy") | .description' plugins/librarian/config.json | sort -u | wc -l

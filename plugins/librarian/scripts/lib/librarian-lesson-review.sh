@@ -181,9 +181,9 @@ _librarian_lesson_confirm_write() {
 	# `.candidate` is assigned, not merged into with `*`: `*` is a recursive
 	# merge, and merging the fresh candidate over the stored one leaves stale
 	# keys behind — a rewrite that changes the scope's kind would keep the old
-	# versioned scope's `versions` key alongside the new `justification`,
-	# producing a candidate that fails its own validator's
-	# additionalProperties check on the way out the door.
+	# versioned scope's `versions` key alongside a no_stack kind, producing a
+	# candidate that fails its own validator's additionalProperties check on the
+	# way out the door.
 	if [[ -n "$candidate_before" ]]; then
 		updated=$(printf '%s' "$proposal" | jq \
 			--arg v "$visibility" --arg t "$now" --arg ab "$asserted_by" \
@@ -359,11 +359,11 @@ librarian_lesson_nominate() {
 
 # Hold a pending candidate against the unattended stage (ONL-112).
 #
-# The stage auto-confirms every parked pending candidate it finds, so a
-# person's "not now" or "take that back" left a candidate exactly where the
-# next scan would assert it again. .auto_hold is the marker the stage skips.
+# A person's "not now" or "take that back" is recorded so that recurrence
+# (step 6) skips the candidate instead of re-proposing it. .auto_hold is the
+# marker it reads.
 # It names the verb so `lessons show` can say why the candidate is waiting.
-# A human confirm clears it; pass is terminal and needs nothing.
+# A later nominate clears it; pass is terminal and needs nothing.
 #
 # Usage: librarian_lesson_hold <key> <lesson_id> <defer|withdraw>
 librarian_lesson_hold() {

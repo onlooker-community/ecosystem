@@ -232,8 +232,9 @@ librarian_lesson_call() {
 
 # Transform one artifact. Always exits 0. Prints exactly one of:
 #   proposed:<ulid>           candidate written
-#   proposed:<ulid>:unscoped  a PARKED candidate: nothing in its stack could be
-#                             given a range, so a human decides its scope
+#   proposed:<ulid>:unscoped  a pending candidate with no derivable range; a
+#                             person resolves it at nominate (--version,
+#                             --topic, --drop) or keeps it local
 #   declined:<reason>         a real verdict, recorded in declined.jsonl;
 #                             reason is no_resolution, transform_invalid or
 #                             schema_invalid

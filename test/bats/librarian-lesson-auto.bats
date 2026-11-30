@@ -411,9 +411,9 @@ STUB
 	[[ "$output" == *"versioned"* ]] || return 1
 }
 
-# What the prompt tells the judges about the scope has to be true of it. Only a
-# version_independent scope is a model's assertion; the transform derives a
-# versioned one by D4 from observed versions, and no_stack names no tool.
+# What the prompt tells the judges about the scope has to be true of it. The
+# prompt frames only derived scopes, and a stored version_independent gets no
+# framing.
 
 @test "the judge prompt makes no assertion about a stored version_independent scope" {
 	_auto_setup

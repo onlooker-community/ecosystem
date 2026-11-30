@@ -114,13 +114,12 @@ _LIBRARIAN_LESSON_SCOPE_VERSIONED='
 # The unscoped branch. Legal ONLY while a candidate is pending.
 #
 # This is the model declining to bind a range, NOT a claim that the lesson
-# holds for every version — that assertion stays the human's, and
+# holds for every version, and no one makes that claim any more.
 # librarian_lesson_validate_confirmed refuses this kind precisely so the only
-# exit from the pending queue is a justification, which the review path forces
-# to org or public and therefore to a jury.
+# exit from the pending queue is a resolved scope: versioned or no_stack.
 #
-# `keys - ["kind"]` is the whole shape: no versions, no justification. An
-# unscoped scope that smuggled either would be asserting something.
+# `keys - ["kind"]` is the whole shape: no versions. An unscoped
+# scope that smuggled one would be asserting something.
 _LIBRARIAN_LESSON_SCOPE_UNSCOPED='
 	.applies_to.scope.kind == "unscoped"
 	and ((.applies_to.scope | keys) - ["kind"] | length) == 0
