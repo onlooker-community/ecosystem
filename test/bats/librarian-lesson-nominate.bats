@@ -7,6 +7,7 @@
 
 setup() {
   source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+  source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
   setup_test_env
   PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
   export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -256,7 +257,7 @@ _file() { printf '%s/proposals/%s.json' "$LESSONS_DIR" "$1"; }
 
 @test "nominate refuses a lesson the unattended path already confirmed, and says to withdraw" {
   id=$(_seed '["vite"]' "$_VITE" '[]' "$_VITE_SCOPE")
-  librarian_lesson_confirm "$PROJECT_KEY" "$id" org "" model || return 1
+  seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
   jq -e '.status == "confirmed" and .asserted_by == "model"' "$(_file "$id")" || return 1
   cp "$(_file "$id")" "${BATS_TEST_TMPDIR}/before.json"
   run librarian_lesson_nominate "$PROJECT_KEY" "$id" org '{}' '[]'

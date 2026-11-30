@@ -6,6 +6,7 @@
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+	source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
 	setup_test_env
 	PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
 	export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -137,8 +138,8 @@ _seed_pending_unscoped_other() {
 
 @test "a model-asserted lesson is rejected at a score the human floor would pass" {
 	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless of version" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 	# scope_accuracy 0.75 clears the human floor (0.70) and fails the model one (0.80).
 	verdicts='[{"score":0.9,"passed":true,"judge_type":"standard","criterion_scores":{"grounding":0.9,"scope_accuracy":0.75,"generality":0.9,"disclosure":0.99}},
 	           {"score":0.9,"passed":true,"judge_type":"adversarial","criterion_scores":{"grounding":0.9,"scope_accuracy":0.75,"generality":0.9,"disclosure":0.99}}]'
@@ -589,8 +590,8 @@ STUB
 	printf '%s\n' '{"librarian":{"lesson_auto":{"enabled":true}}}' \
 		> "${PROJECT_REPO}/.claude/settings.json"
 	librarian_config_load "$PROJECT_REPO"
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	jq -e '.asserted_by == "human"' "${LESSONS_DIR}/proposals/${id}.json"
 	run librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$status" -eq 0 ]
@@ -741,8 +742,8 @@ STUB
 
 @test "auto_judge_one dispatches exactly the prompt the builder returns" {
 	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 
 	# Capture what the judge actually received on stdin.
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
@@ -774,8 +775,8 @@ STUB
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 
 	# Before the jury runs: recording a verdict moves the lesson on.
 	librarian_cli_lessons_judge_prompt "$id" "$PROJECT_REPO" > "${BATS_TEST_TMPDIR}/attended-prompt.txt" || return 1

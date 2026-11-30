@@ -5,6 +5,7 @@
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+	source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
 	setup_test_env
 	PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
 	export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -156,7 +157,7 @@ _seed_observed() {
 	_review_setup
 	a=$(_seed_pending)
 	b=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$a" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$a" "org"
 	run librarian_lesson_list_by_status "$PROJECT_KEY" "confirmed"
 	[ "$status" -eq 0 ]
 	printf '%s' "$output" \
@@ -306,7 +307,7 @@ _seed_observed() {
 @test "this stage never writes to declined.jsonl" {
 	_review_setup
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 	id2=$(_seed_pending)
 	librarian_lesson_pass "$PROJECT_KEY" "$id2"
 	[ ! -f "${LESSONS_DIR}/declined.jsonl" ]
@@ -331,7 +332,7 @@ _seed_observed() {
 @test "list_pending excludes confirmed and passed proposals" {
 	_review_setup
 	a=$(_seed_pending); b=$(_seed_pending); c=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$a" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$a" "org"
 	librarian_lesson_pass "$PROJECT_KEY" "$b"
 	run librarian_lesson_list_pending "$PROJECT_KEY"
 	printf '%s' "$output" | jq -e --arg c "$c" 'length == 1 and .[0].id == $c' >/dev/null
@@ -381,7 +382,7 @@ _seed_observed() {
 @test "passing a confirmed lesson is refused" {
 	_review_setup
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 	run librarian_lesson_pass "$PROJECT_KEY" "$id"
 	[ "$status" -ne 0 ]
 	jq -e '.status == "confirmed"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
@@ -485,7 +486,7 @@ _set_status() {
 	b=$(_seed_pending)
 	c=$(_seed_pending)
 	d=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$b" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$b" "org"
 	_set_status "$c" "approved" "2026-08-01T00:00:00Z"
 	_set_status "$d" "rejected" "2026-08-01T00:00:00Z"
 
@@ -789,7 +790,7 @@ _set_status() {
 @test "unconfirm returns a confirmed lesson to pending and clears the decision" {
 	_review_setup
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "public"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "public"
 	run librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 	[ "$status" -eq 0 ]
 	run jq -e '.status == "pending" and (has("visibility") | not) and (has("confirmed_at") | not)' \
@@ -828,7 +829,7 @@ _set_status() {
 @test "after unconfirm a fresh confirm at a different visibility succeeds" {
 	_review_setup
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "public"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "public"
 	librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 	run librarian_lesson_confirm "$PROJECT_KEY" "$id" "private"
 	[ "$status" -eq 0 ]
@@ -906,7 +907,7 @@ _set_status() {
 	PATH="${stub}:${PATH}"
 
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 	run librarian_lesson_unconfirm "$PROJECT_KEY" "$id"
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"MODEL WAS INVOKED"* ]] || return 1
@@ -976,7 +977,7 @@ _set_status() {
 	_review_setup
 	local id
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 	# criterion_scores must cover the rubric's floored criteria or the judge
 	# refuses the panel as UNJUDGED and this lesson never reaches `approved`.
 	librarian_lesson_judge "$PROJECT_KEY" "$id" \
@@ -991,7 +992,7 @@ _set_status() {
 	_review_setup
 	local id
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "public"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "public"
 	# As above: the public rubric floors disclosure too, so it must be scored
 	# for the panel to produce a verdict at all. The jury split is what rejects.
 	librarian_lesson_judge "$PROJECT_KEY" "$id" \
@@ -1052,7 +1053,7 @@ _set_status() {
 	_review_setup
 	local id
 	id=$(_seed_pending)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" "org"
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" "org"
 
 	local marker="${BATS_TEST_TMPDIR}/mv-called"
 	rm -f "$marker"
@@ -1150,7 +1151,7 @@ _set_status() {
 		"$(_candidate "$(_versioned)" | jq -c '.applies_to.stack = ["vite", "mystery"]
 			| .evidence.unresolved = ["mystery"]')" \
 		"01KZ45MKAM734ZS7JK24D2DK0R")
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org >/dev/null 2>&1 || return 1
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org || return 1
 	run librarian_cli lessons list --confirmed "$PROJECT_REPO"
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" == *"${id}  c"* ]] || return 1

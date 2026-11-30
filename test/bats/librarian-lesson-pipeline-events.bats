@@ -13,6 +13,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+	source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
 	setup_test_env
 	PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
 	export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -70,7 +71,7 @@ _seed_parked() {
 
 _seed_versioned() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate '{"kind":"versioned","versions":{"vite":"<6"}}')" "01KZ45MKAM734ZS7JK24D2DK0R"
+		"$(_candidate '{"kind":"versioned","versions":{"vite":"<6"}}')" "${1:-01KZ45MKAM734ZS7JK24D2DK0R}"
 }
 
 # Answers the justification prompt by marker, and each judge by --agent.
@@ -186,8 +187,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 }
 
 @test "a human-confirmed rejection emits judged rejected, asserted_by human" {
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	low='{"grounding":0.3,"scope_accuracy":0.3,"generality":0.3}'
 	verdicts=$(jq -cn --argjson a "$(_verdict standard "$low")" \
 		--argjson b "$(_verdict adversarial "$low")" '[$a, $b]' | jq -c '.[].passed = false')
@@ -201,7 +202,7 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 	# A parked lesson cannot be confirmed private: a justification nobody
 	# juries would go unchecked. A bound version range needs none.
 	id=$(_seed_versioned)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" private
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" private
 	run librarian_lesson_judge "$PROJECT_KEY" "$id" '[]'
 	[ "$status" -eq 0 ] || return 1
 	_events librarian.lesson.judged | jq -e '
@@ -210,8 +211,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 }
 
 @test "a panel missing a judge emits unjudged panel_mismatch" {
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	run librarian_lesson_judge "$PROJECT_KEY" "$id" "[$(_verdict standard "$_full_scores")]"
 	[ "$status" -eq 2 ] || return 1
 	_events librarian.lesson.judged | jq -e '
@@ -220,8 +221,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 }
 
 @test "a floored criterion no judge scored emits unjudged criterion_unscored" {
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	partial='{"grounding":0.9,"generality":0.9}'
 	verdicts=$(jq -cn --argjson a "$(_verdict standard "$partial")" \
 		--argjson b "$(_verdict adversarial "$partial")" '[$a, $b]')
@@ -242,8 +243,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 		           {name: "breadth", weight: 0.7}]}]}}}' \
 		> "${PROJECT_REPO}/.claude/settings.json"
 	librarian_config_load "$PROJECT_REPO"
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	only='{"grounding":0.9}'
 	verdicts=$(jq -cn --argjson a "$(_verdict standard "$only")" \
 		--argjson b "$(_verdict adversarial "$only")" '[$a, $b]')
@@ -273,8 +274,8 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 }
 
 @test "a human-asserted approval is promoted with held false" {
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	verdicts=$(jq -cn --argjson a "$(_verdict standard "$_full_scores")" \
 		--argjson b "$(_verdict adversarial "$_full_scores")" '[$a, $b]')
 	librarian_lesson_judge "$PROJECT_KEY" "$id" "$verdicts"
@@ -402,8 +403,8 @@ _seed_held_via_promote() {
 @test "a human-confirmed lesson is neither juried nor counted as deferred" {
 	_stub_claude
 	_enable_auto 1
-	id=$(_seed_parked)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	librarian_lesson_auto_stage "$PROJECT_KEY"
 	_events librarian.autojury.complete \
 		| jq -e '.payload.juried == 0 and .payload.deferred_by_cap == 0' >/dev/null

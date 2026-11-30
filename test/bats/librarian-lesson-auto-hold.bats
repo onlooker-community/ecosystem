@@ -13,6 +13,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+	source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
 	setup_test_env
 	PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
 	export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -84,18 +85,27 @@ _settings() {
 }
 
 _candidate() {
-	jq -cn --arg claim "$1" \
+	local scope='{"kind":"unscoped"}'
+	[ -n "${2:-}" ] && scope="$2"
+	jq -cn --arg claim "$1" --argjson scope "$scope" \
 		'{claim: $claim, rationale: "r",
 		  evidence: {artifact_ids: ["01KZ45MKAM734ZS7JK24D2DK0R"], session_ids: ["s1"],
 		             project_key: "6a7678979e31", observed_at: "2026-08-03T15:59:48Z",
 		             resolution: "Pin vitest to 3.x."},
-		  applies_to: {stack: ["vite"], scope: {kind: "unscoped"}, file_patterns: [], task_kinds: []}}'
+		  applies_to: {stack: ["vite"], scope: $scope, file_patterns: [], task_kinds: []}}'
 }
 
 # Usage: _seed_parked <claim> [artifact_id]
 _seed_parked() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" "$(_candidate "$1")" \
 		"${2:-01M3B87J7046SJE5BECNMP670K}"
+}
+
+# A bound candidate, so a test that only needs a confirmed lesson can seed one
+# without a justification.
+_seed_versioned() {
+	librarian_lesson_write_proposal "$PROJECT_KEY" \
+		"$(_candidate "c" '{"kind":"versioned","versions":{"vite":"<6"}}')" "${1:-01KZ45MKAM734ZS7JK24D2DK0R}"
 }
 
 _calls() { grep -c . "$CALLS" || true; }
@@ -182,8 +192,8 @@ _proposal() { printf '%s' "${LESSONS_DIR}/proposals/$1.json"; }
 }
 
 @test "defer refuses a lesson that is not pending, and says what to use instead" {
-	id=$(_seed_parked "c")
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_versioned)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	run librarian_cli lessons defer "$id" "$PROJECT_REPO"
 	[ "$status" -eq 1 ] || return 1
 	[[ "$output" == *"withdraw"* ]] || return 1
