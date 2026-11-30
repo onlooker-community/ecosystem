@@ -407,10 +407,10 @@ librarian_lesson_hold() {
 # what makes this forward-safe: when the jury stage introduces a status of its
 # own, this verb refuses it through the catch-all with no change here.
 #
-# The lesson it returns to pending is held against the unattended stage, in
-# the same write: a person taking a confirmation back has said "not like
-# this", and the next scan must not confirm it again on a model's word
-# (ONL-112).
+# The lesson it returns to pending is marked held, in the same write: a person
+# taking a confirmation back has said "not like this", and recurrence (ADR-005
+# step 6) will respect that. Nothing unattended confirms a lesson since step 5,
+# so today nothing reads the hold (ONL-112).
 #
 # Usage: librarian_lesson_unconfirm <key> <lesson_id>
 librarian_lesson_unconfirm() {

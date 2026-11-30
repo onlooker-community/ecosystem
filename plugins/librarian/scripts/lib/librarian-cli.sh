@@ -863,10 +863,11 @@ librarian_cli_lessons_promote() {
 	printf 'Lesson %s promoted.\n' "$lesson_id"
 }
 
-# Defer a pending candidate: it stays in the human queue, and is held against
-# the unattended stage so the next scan does not confirm it on a model's word
-# (ONL-112). It used to write nothing at all, which was harmless only while
-# nobody but a person could confirm a lesson.
+# Defer a pending candidate: it stays in the human queue, and the hold records
+# a person's "not yet" so recurrence (ADR-005 step 6) will respect it. Nothing
+# unattended confirms a lesson since step 5, so today the hold is read by
+# nothing (ONL-112). It used to write nothing at all, which was harmless only
+# while nobody but a person could confirm a lesson.
 #
 # Usage: librarian_cli lessons defer <lesson_id> [cwd]
 librarian_cli_lessons_defer() {

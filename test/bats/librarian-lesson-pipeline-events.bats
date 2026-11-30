@@ -2,8 +2,10 @@
 #
 # The unattended lesson pipeline on the event bus (ONL-116).
 #
-# Stage 6 asserts a lesson's scope with a model, juries it with nobody present,
-# and holds an approval for a veto window before it can leave the machine.
+# Stage 6 juries a lesson recorded asserted_by: model with nobody present, and
+# holds an approval for a veto window before it can leave the machine. Since
+# step 5 of ADR-005 nothing unattended confirms a lesson, so these lessons are
+# seeded already confirmed, as ones confirmed before that release are.
 # Until this, none of that reached the bus: librarian.lesson.promoted was the
 # only lesson event, and it could not tell a held approval from a shipped one.
 # These tests drive each branch that now emits, so the bus gate validates every
@@ -140,8 +142,9 @@ _full_scores='{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure
 }
 
 @test "a private lesson emits judged approved with juried false" {
-	# A parked lesson cannot be confirmed private: a justification nobody
-	# juries would go unchecked. A bound version range needs none.
+	# A parked lesson cannot be confirmed private: its scope would rest on
+	# nothing a person or the jury checked. A bound version range has no such
+	# gap, so this seeds one.
 	id=$(_seed_versioned)
 	seed_confirmed_lesson "$PROJECT_KEY" "$id" private
 	run librarian_lesson_judge "$PROJECT_KEY" "$id" '[]'

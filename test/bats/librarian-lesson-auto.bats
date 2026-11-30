@@ -27,7 +27,7 @@ _candidate() {
 # a human. Legal while pending and nowhere else (ONL-107).
 _unscoped() { printf '%s' '{"kind":"unscoped"}'; }
 
-# A bound candidate: needs no justification to confirm.
+# A bound candidate: its scope is already bound, so it is not parked.
 _versioned() { printf '%s' '{"kind":"versioned","versions":{"vite":"<6"}}'; }
 
 _auto_setup() {
@@ -58,8 +58,8 @@ _seed_pending_unscoped() {
 		"$(_candidate "$(_unscoped)")" "01M3B87J7046SJE5BECNMP670K"
 }
 
-# A pending proposal with a bound version range — not parked, so auto-confirm
-# has nothing to assert.
+# A pending proposal with a bound version range — not parked, so the unattended
+# stage has no scope question to raise. It confirms nothing either way.
 _seed_pending() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
 		"$(_candidate "$(_versioned)")" "01KZ45MKAM734ZS7JK24D2DK0R"

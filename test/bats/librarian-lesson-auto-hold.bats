@@ -61,7 +61,7 @@ _seed_parked() {
 }
 
 # A bound candidate, so a test that only needs a confirmed lesson can seed one
-# without a justification.
+# without a parked scope.
 _seed_versioned() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
 		"$(_candidate "c" '{"kind":"versioned","versions":{"vite":"<6"}}')" "${1:-01KZ45MKAM734ZS7JK24D2DK0R}"
