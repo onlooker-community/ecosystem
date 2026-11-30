@@ -51,7 +51,7 @@
               "name": "scope_accuracy",
               "weight": 0.35,
               "min_pass": 0.7,
-              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on. For a version_independent scope, judge whether it is TRUE that the lesson holds regardless of version."
+              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on."
             },
             {
               "name": "generality",
@@ -77,7 +77,7 @@
               "name": "scope_accuracy",
               "weight": 0.35,
               "min_pass": 0.7,
-              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on. For a version_independent scope, judge whether it is TRUE that the lesson holds regardless of version."
+              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on."
             },
             {
               "name": "generality",
@@ -109,7 +109,7 @@
               "name": "scope_accuracy",
               "weight": 0.35,
               "min_pass": 0.8,
-              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on. For a version_independent scope, judge whether it is TRUE that the lesson holds regardless of version."
+              "description": "Does the claim stay within what applies_to, observed_on and the cited evidence show? A versioned range is derived by a fixed rule from the version observed, so a range narrower than the claim could hold is expected and is not a defect. Score low when the claim depends on behavior outside its range or its evidence, or when the stack names a tool the claim does not depend on."
             },
             {
               "name": "generality",

@@ -35,9 +35,11 @@ _unscoped() { printf '%s' '{"kind":"unscoped"}'; }
 	[ "$status" -eq 0 ]
 }
 
-@test "confirmed validator accepts version_independent with a justification" {
+@test "confirmed validator refuses version_independent, even with a justification" {
+	# Since step 5 (ONL-318) a confirmed scope is derived, never asserted.
+	# Stored version_independent lessons stay readable; none can be confirmed.
 	run librarian_lesson_validate_confirmed "$(_candidate "$(_indep)")"
-	[ "$status" -eq 0 ]
+	[ "$status" -ne 0 ]
 }
 
 @test "confirmed validator rejects version_independent with an empty justification" {

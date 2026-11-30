@@ -179,13 +179,17 @@ describe('lesson validator / vendored schema agreement', () => {
 });
 
 describe('confirmed validator', () => {
-  it('agrees with the schema on a well-formed version_independent candidate', () => {
+  // The one deliberate disagreement. The vendored contract still allows
+  // version_independent, because stored lessons carry it, but since step 5
+  // (ONL-318) the confirm gate refuses it: a confirmed scope is derived, never
+  // asserted. Any other disagreement is drift.
+  it('differs from the schema on version_independent, by design since step 5', () => {
     const candidate = baseCandidate();
     candidate.applies_to.scope = {
       kind: 'version_independent',
       justification: 'git aborts checkout on a dirty tree regardless of version.',
     };
-    assert.equal(jqAccepts(candidate, 'librarian_lesson_validate_confirmed'), true);
+    assert.equal(jqAccepts(candidate, 'librarian_lesson_validate_confirmed'), false);
     assert.equal(schemaAccepts(candidate), true);
   });
 

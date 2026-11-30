@@ -415,14 +415,13 @@ STUB
 # version_independent scope is a model's assertion; the transform derives a
 # versioned one by D4 from observed versions, and no_stack names no tool.
 
-@test "the judge prompt frames a version_independent scope as a model's assertion" {
+@test "the judge prompt makes no assertion about a stored version_independent scope" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
 	run librarian_lesson_judge_prompt \
 		"$(_candidate '{"kind":"version_independent","justification":"j"}')" "$rubric"
 	[ "$status" -eq 0 ] || return 1
-	[[ "$output" == *"A MODEL asserted that this lesson holds regardless of version"* ]] || return 1
-	[[ "$output" != *"No model chose"* ]]
+	[[ "$output" != *"A MODEL asserted"* ]]
 }
 
 @test "the judge prompt frames a versioned scope as derived by rule, not asserted" {
