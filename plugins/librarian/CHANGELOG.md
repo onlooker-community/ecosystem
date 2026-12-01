@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.33.0...librarian-v0.34.0) (2026-12-01)
+
+
+### Features
+
+* **librarian:** retire the justify path and auto-confirm :scissors: ([#641](https://github.com/onlooker-community/ecosystem/issues/641)) ([f473579](https://github.com/onlooker-community/ecosystem/commit/f473579018225266294642e67d669f3805736242))
+
 ## [0.33.0](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.32.0...librarian-v0.33.0) (2026-11-29)
 
 
