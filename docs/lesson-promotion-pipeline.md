@@ -59,10 +59,11 @@ now. Shared and auto-injected, it would send someone else down a dead end.
 So staleness is **structural**, not procedural. A lesson carries version ranges,
 and a session outside those ranges simply never matches it. No review queue, no
 expiry job, nothing to forget to run. The contract enforces this by construction:
-`applies_to.scope` is a tagged union, and the branch that claims version
-independence must carry a written justification the tribunal scores. A transform
-that failed to infer versions has nothing to put there, so it cannot silently
-mint a lesson that never expires.
+`applies_to.scope` of a confirmed lesson is `versioned` or `no_stack`, derived
+from the versions Observe read, and since step 5 nothing confirms
+`version_independent`. Lessons stored with it stay valid. A transform that
+failed to infer versions has no range to give, so it cannot silently mint a
+lesson that never expires.
 
 ## The contract
 
@@ -87,7 +88,7 @@ Fields worth knowing before you start:
 | `claim` / `rationale` | what is asserted, and why it follows |
 | `evidence.resolution` | **required.** "this breaks" without "and this fixed it" is a warning, not a lesson |
 | `evidence.project_key` | the opaque hash, never the repo name |
-| `applies_to.scope` | `{kind: "versioned", versions}` or `{kind: "version_independent", justification}` |
+| `applies_to.scope` | `{kind: "versioned", versions}` or `{kind: "no_stack"}` (stored lessons may carry the retired `{kind: "version_independent", justification}`) |
 | `applies_to.stack` | every key of `scope.versions` must name an entry here — see cross-field rules below |
 | `author_key` | 32 lowercase hex, `HMAC(user_secret, scope)`, derived **per visibility scope** so org and public identities are unlinkable |
 | `visibility` | `private` / `org` / `public` |

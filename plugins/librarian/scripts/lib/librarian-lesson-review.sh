@@ -126,136 +126,10 @@ _librarian_lesson_valid_visibility() {
 	esac
 }
 
-# Confirm a candidate for the jury.
-#
-# Usage: librarian_lesson_confirm <key> <lesson_id> <visibility> [justification] [asserted_by] [claim] [rationale]
-#
-# With a justification, the candidate's scope is rewritten to
-# version_independent. That branch is refused at private visibility: private
-# lessons run no jury, so the justification would reach the pool with nothing
-# checking it — the same hole the transform closes by refusing the branch
-# outright. Requiring org or public means scope_accuracy actually tests it.
-#
-# asserted_by records WHO is vouching for this scope — "human" (default) or
-# "model" — so downstream (rubric selection, the promotion hold) can hold a
-# model's assertion to a stricter standard than a human's. Anything else is
-# refused rather than written through: an unrecognized value here would
-# silently fall back to whatever the readers default to, and that default is
-# "human" — the least scrutiny, not the most.
-#
-# A claim or rationale replaces the transform's text before the jury reads it
-# (ONL-307). The transform writes both from the source artifact, and a person
-# who catches a factual error in them otherwise has nowhere to fix it: the
-# jury judges the text as written and fails it on grounding. Only a human may
-# edit — the unattended path's text is what ADR-004's review of lesson_auto
-# measures. The edit is snapshotted like a justification, so withdraw puts
-# the transform's text back, and .confirm_edits names the fields changed so a
-# reviewer can tell an edited lesson from one the transform wrote alone.
-librarian_lesson_confirm() {
-	local key="$1"
-	local lesson_id="$2"
-	local visibility="${3:-}"
-	local justification="${4:-}"
-	local asserted_by="${5:-human}"
-	local new_claim="${6:-}"
-	local new_rationale="${7:-}"
-	[[ -z "$key" || -z "$lesson_id" ]] && return 1
-
-	_librarian_lesson_valid_visibility "$visibility" || {
-		printf 'visibility must be one of: private, org, public\n' >&2
-		return 1
-	}
-
-	case "$asserted_by" in
-		human | model) ;;
-		*)
-			printf 'asserted_by must be human or model\n' >&2
-			return 1
-			;;
-	esac
-
-	if [[ "$asserted_by" == "model" ]] && [[ -n "$new_claim" || -n "$new_rationale" ]]; then
-		printf 'only a human may edit a claim or rationale at confirm: the unattended path is measured on the text the transform wrote\n' >&2
-		return 1
-	fi
-
-	if [[ -n "$justification" && "$visibility" == "private" ]]; then
-		printf 'version_independent requires org or public visibility: a private lesson runs no jury, so its justification would go unchecked and the lesson would never expire\n' >&2
-		return 1
-	fi
-
-	local path
-	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
-	[[ -f "$path" ]] || { printf 'Lesson %s not found.\n' "$lesson_id" >&2; return 1; }
-
-	local proposal candidate
-	proposal=$(jq '.' "$path" 2>/dev/null) || return 1
-	candidate=$(printf '%s' "$proposal" | jq -c '.candidate' 2>/dev/null) || return 1
-
-	# A parked candidate carries no scope of its own. Confirming it without a
-	# justification would write a lesson asserting nothing, which
-	# librarian_lesson_validate_confirmed refuses anyway — but it refuses with a
-	# bare schema_invalid. Refuse here instead, where the message can say what is
-	# actually required.
-	if [[ -z "$justification" ]] && printf '%s' "$candidate" \
-		| jq -e '.applies_to.scope.kind == "unscoped"' >/dev/null 2>&1; then
-		printf 'this lesson has no version scope: confirming it requires a justification (why it holds regardless of version), at org or public visibility so a jury checks the claim\n' >&2
-		return 1
-	fi
-
-	# The converse: a no_stack candidate names no tool, so there is no version
-	# for a justification to be about. Refused here for the same reason as
-	# above, so the message says what to do instead of a bare schema_invalid.
-	if [[ -n "$justification" ]] && printf '%s' "$candidate" \
-		| jq -e '.applies_to.scope.kind == "no_stack"' >/dev/null 2>&1; then
-		printf 'this lesson names no tool, so it has no version to justify: confirm it without --justification\n' >&2
-		return 1
-	fi
-
-	# Snapshot the candidate before the rewrite, so withdraw can put it back.
-	# Only when we actually rewrite: a plain confirm never touches .candidate,
-	# so a snapshot there would be dead weight that withdraw has to reason
-	# about. Absence of the field means "nothing was mutated".
-	local candidate_before="" edited_fields="[]"
-	if [[ -n "$justification" || -n "$new_claim" || -n "$new_rationale" ]]; then
-		candidate_before="$candidate"
-	fi
-	if [[ -n "$justification" ]]; then
-		candidate=$(printf '%s' "$candidate" | jq -c \
-			--arg j "$justification" \
-			'.applies_to.scope = {kind: "version_independent", justification: $j}' 2>/dev/null) || return 1
-	fi
-	if [[ -n "$new_claim" || -n "$new_rationale" ]]; then
-		candidate=$(printf '%s' "$candidate" | jq -c \
-			--arg c "$new_claim" --arg r "$new_rationale" '
-			(if $c != "" then .claim = $c else . end)
-			| (if $r != "" then .rationale = $r else . end)' 2>/dev/null) || return 1
-		edited_fields=$(jq -cn --arg c "$new_claim" --arg r "$new_rationale" \
-			'[(if $c != "" then "claim" else empty end), (if $r != "" then "rationale" else empty end)]')
-	fi
-
-	# Authoritative guard: check the RESULTING state, not just this call's
-	# input. The check above only catches a justification supplied on THIS
-	# invocation; a candidate that already carries version_independent scope
-	# (proposed that way, or confirmed non-private earlier and now being
-	# reconfirmed at private) would sail past it and write with no jury ever
-	# validating the justification. This check is the one that actually holds
-	# the invariant — the input check above is only a fast path that avoids
-	# reading the file for the common case.
-	if [[ "$visibility" == "private" ]] && printf '%s' "$candidate" \
-		| jq -e '.applies_to.scope.kind == "version_independent"' >/dev/null 2>&1; then
-		printf 'version_independent requires org or public visibility: a private lesson runs no jury, so its justification would go unchecked and the lesson would never expire\n' >&2
-		return 1
-	fi
-
-	_librarian_lesson_confirm_write "$path" "$proposal" "$lesson_id" "$visibility" "$asserted_by" \
-		"$candidate" "$candidate_before" "$edited_fields"
-}
-
-# The confirm transition and write, shared by confirm and nominate. The caller
-# has already built the candidate as it should be confirmed. candidate_before
-# is "" when the caller changed nothing. edited_fields is a JSON array, [] for
-# none.
+# The confirm transition and write. Nominate calls it with asserted_by "human"
+# once it has built the candidate as it should be confirmed; recurrence (step 6)
+# will call it with its own. candidate_before is "" when the caller changed
+# nothing. edited_fields is a JSON array, [] for none.
 #
 # Usage: _librarian_lesson_confirm_write <path> <proposal> <lesson_id> <visibility> <asserted_by> <candidate> <candidate_before> <edited_fields>
 _librarian_lesson_confirm_write() {
@@ -306,10 +180,10 @@ _librarian_lesson_confirm_write() {
 	now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 	# `.candidate` is assigned, not merged into with `*`: `*` is a recursive
 	# merge, and merging the fresh candidate over the stored one leaves stale
-	# keys behind — a version_independent rewrite would keep the old
-	# versioned scope's `versions` key alongside the new `justification`,
-	# producing a candidate that fails its own validator's
-	# additionalProperties check on the way out the door.
+	# keys behind — a rewrite that changes the scope's kind would keep the old
+	# versioned scope's `versions` key alongside a no_stack kind, producing a
+	# candidate that fails its own validator's additionalProperties check on the
+	# way out the door.
 	if [[ -n "$candidate_before" ]]; then
 		updated=$(printf '%s' "$proposal" | jq \
 			--arg v "$visibility" --arg t "$now" --arg ab "$asserted_by" \
@@ -485,11 +359,11 @@ librarian_lesson_nominate() {
 
 # Hold a pending candidate against the unattended stage (ONL-112).
 #
-# The stage auto-confirms every parked pending candidate it finds, so a
-# person's "not now" or "take that back" left a candidate exactly where the
-# next scan would assert it again. .auto_hold is the marker the stage skips.
+# A person's "not now" or "take that back" is recorded so that recurrence
+# (step 6) skips the candidate instead of re-proposing it. .auto_hold is the
+# marker it reads.
 # It names the verb so `lessons show` can say why the candidate is waiting.
-# A human confirm clears it; pass is terminal and needs nothing.
+# A later nominate clears it; pass is terminal and needs nothing.
 #
 # Usage: librarian_lesson_hold <key> <lesson_id> <defer|withdraw>
 librarian_lesson_hold() {
@@ -533,10 +407,10 @@ librarian_lesson_hold() {
 # what makes this forward-safe: when the jury stage introduces a status of its
 # own, this verb refuses it through the catch-all with no change here.
 #
-# The lesson it returns to pending is held against the unattended stage, in
-# the same write: a person taking a confirmation back has said "not like
-# this", and the next scan must not confirm it again on a model's word
-# (ONL-112).
+# The lesson it returns to pending is marked held, in the same write: a person
+# taking a confirmation back has said "not like this", and recurrence (ADR-005
+# step 6) will respect that. Nothing unattended confirms a lesson since step 5,
+# so today nothing reads the hold (ONL-112).
 #
 # Usage: librarian_lesson_unconfirm <key> <lesson_id>
 librarian_lesson_unconfirm() {

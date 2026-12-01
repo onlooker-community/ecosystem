@@ -114,13 +114,12 @@ _LIBRARIAN_LESSON_SCOPE_VERSIONED='
 # The unscoped branch. Legal ONLY while a candidate is pending.
 #
 # This is the model declining to bind a range, NOT a claim that the lesson
-# holds for every version — that assertion stays the human's, and
+# holds for every version, and no one makes that claim any more.
 # librarian_lesson_validate_confirmed refuses this kind precisely so the only
-# exit from the pending queue is a justification, which the review path forces
-# to org or public and therefore to a jury.
+# exit from the pending queue is a resolved scope: versioned or no_stack.
 #
-# `keys - ["kind"]` is the whole shape: no versions, no justification. An
-# unscoped scope that smuggled either would be asserting something.
+# `keys - ["kind"]` is the whole shape: no versions. An unscoped
+# scope that smuggled one would be asserting something.
 _LIBRARIAN_LESSON_SCOPE_UNSCOPED='
 	.applies_to.scope.kind == "unscoped"
 	and ((.applies_to.scope | keys) - ["kind"] | length) == 0
@@ -181,9 +180,8 @@ librarian_lesson_validate_candidate() {
 	# versioned, unscoped or no_stack, never version_independent. This is the guarantee
 	# that stops the transform minting lessons that never expire: private
 	# lessons run no jury, so nothing downstream would catch a bad
-	# version_independent claim. A human may assert that branch — see
-	# librarian_lesson_validate_confirmed — because the constraint in the
-	# review path forces it to a judged visibility.
+	# version_independent claim. The confirm gate refuses it too since step 5
+	# (ONL-318).
 	#
 	# unscoped is the mirror image: legal here, refused there. It parks a claim
 	# for a human instead of discarding it, and cannot reach the pool.
@@ -221,34 +219,24 @@ librarian_lesson_validate_candidate() {
 
 # Validate a candidate a human has confirmed.
 #
-# Identical to librarian_lesson_validate_candidate except that it also permits
-# the version_independent branch, which requires a non-empty justification.
-#
-# The two are NOT redundant and the difference is not stylistic. They encode
-# different trust: this one bounds what a human may assert AND a jury will then
-# check, because the review path refuses version_independent at private
-# visibility. The transform's validator bounds what a model may assert
-# unsupervised, where nothing downstream would catch a bad claim. Deleting
-# either collapses that distinction.
+# This and librarian_lesson_validate_candidate differ only in the scope they
+# allow: the transform's pending candidate may still be unscoped, which nominate
+# refuses, and a confirmed one may not. Neither allows version_independent.
 #
 # Usage: librarian_lesson_validate_confirmed <candidate_json>
 librarian_lesson_validate_confirmed() {
 	local candidate="${1:-}"
 	[[ -z "$candidate" ]] && { printf 'schema_invalid\n' >&2; return 1; }
 
-	# versioned, version_independent or no_stack. unscoped is deliberately absent: it is
-	# a pending-only shape, and permitting it here would let a parked claim
-	# reach the jury and the pool with nobody having asserted anything.
+	# versioned or no_stack: both are derived from what Observe read (D4, D5),
+	# so a confirmed scope is never asserted. unscoped is a pending-only shape.
+	# version_independent is no longer confirmable since step 5 (ONL-318); stored
+	# lessons that carry it are read through the vendored contract, which still
+	# allows it.
 	local scope_clause='
 		(
 			('"${_LIBRARIAN_LESSON_SCOPE_VERSIONED}"')
 			or ('"${_LIBRARIAN_LESSON_SCOPE_NO_STACK}"')
-			or (
-				.applies_to.scope.kind == "version_independent"
-				and ((.applies_to.scope | keys) - ["kind", "justification"] | length) == 0
-				and (.applies_to.scope.justification | type) == "string"
-				and (.applies_to.scope.justification | length) > 0
-			)
 		)
 	'
 

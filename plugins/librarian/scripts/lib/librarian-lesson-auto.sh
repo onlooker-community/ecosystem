@@ -1,149 +1,22 @@
 #!/usr/bin/env bash
-# Unattended lesson promotion: the model supplies the version-independence
-# justification, and the jury runs with nobody present.
+# The unattended lesson jury: judges confirmed lessons with nobody present.
 #
 # Everything here makes LLM calls, so it runs ONLY from the detached classify
 # worker — never on the SessionEnd path (ADR-003).
 #
-# The trust boundary is unchanged from the attended path. The transform now
-# derives scope from what Observe saw, and this stage confirms nothing that
-# carries an unresolved entry: a stack entry no source versioned stays for a
-# person (D6). This file calls the same librarian_lesson_confirm a human's walk
-# calls, and records asserted_by so the assertion is judged harder
-# (librarian_lesson_rubric_id_for_visibility) and held longer
-# (librarian_lesson_promote).
-
-# Ask for one sentence saying why the claim holds regardless of version, or a
-# refusal with one sentence saying why not. A refusal is a real answer and
-# leaves the candidate for a human; its reason is what lets that human, and the
-# false-refusal measurement, tell a correct refusal from a wrong one (ONL-183).
-#
-# The two prohibitions in the prompt are the defects ONL-110 records, which are
-# exactly what the adversarial judge attacks: asserting one remedy is required
-# when others exist, and claiming anything the cited evidence does not show.
-#
-# What is judged is the claim, because the claim is what gets promoted. The
-# model sees the whole candidate, and until ONL-187 the prompt never said which
-# part it was judging: all three false refusals in the 2026-10-22 record
-# (docs/measurements/2026-10-22-false-refusals) refused a general claim over a
-# rationale that cited this repo's plugins. The rationale still counts, as
-# evidence that the claim holds only for some version.
-#
-# Usage: librarian_lesson_auto_justify <candidate_json> [model]
-#
-# The instructions are _librarian_lesson_auto_justify_preamble, kept apart
-# from the candidate so a refusal can be fingerprinted against exactly the
-# text that produced it (ONL-112).
-librarian_lesson_auto_justify() {
-	local candidate="$1"
-	local model="${2:-}"
-	[[ -z "$candidate" ]] && return 0
-	command -v claude >/dev/null 2>&1 || return 0
-
-	local prompt_file
-	prompt_file=$(mktemp -t librarian-auto.XXXXXX 2>/dev/null) \
-		|| prompt_file="/tmp/librarian-auto.$$"
-	# No EXIT trap for this file. Called directly rather than through $(...), a
-	# trap here replaces the caller's and the `trap - EXIT` after it clears it
-	# outright, and the classify worker's EXIT trap is what releases its queue
-	# lock (ONL-118). Every path out removes the file itself; a killed call
-	# leaks one small file under $TMPDIR, which costs nothing next to a lock
-	# that blocks its queue for good.
-
-	{
-		_librarian_lesson_auto_justify_preamble
-		printf '%s\n' '<candidate>'
-		printf '%s' "$candidate" | jq -r '"claim: \(.claim)\nrationale: \(.rationale)\nresolution: \(.evidence.resolution)\nstack: \(.applies_to.stack | join(", "))"' 2>/dev/null
-		printf '%s\n' '</candidate>'
-	} > "$prompt_file" || { rm -f "$prompt_file"; return 0; }
-
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
-	[[ -n "$model" ]] && args+=(--model "$model")
-
-	local timeout_seconds response=""
-	timeout_seconds=$(librarian_config_get '.librarian.lesson_transform.timeout_seconds' 2>/dev/null)
-	case "$timeout_seconds" in ''|null) timeout_seconds=120 ;; esac
-
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(timeout "$timeout_seconds" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(gtimeout "$timeout_seconds" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	else
-		response=$(claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	fi
-
-	rm -f "$prompt_file"
-
-	# Collapse to one line and trim: a justification is a single sentence, and
-	# a stray newline would corrupt the envelope's shape.
-	printf '%s' "$response" | tr '\n' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
-}
-
-# Everything the justification prompt says before the candidate.
-_librarian_lesson_auto_justify_preamble() {
-	printf '%s\n' 'You are deciding whether a lesson holds regardless of version.'
-	printf '%s\n' 'Output ONE sentence, or REFUSE: followed by ONE sentence saying why.'
-	printf '%s\n\n' 'No markdown, no preamble.'
-	printf '%s\n' 'Judge the claim line, as written. Do not restate it as a more general'
-	printf '%s\n' 'principle and judge that instead. A claim that names a project'"'"'s own'
-	printf '%s\n' 'plugin, helper or internal mechanism is project-specific: refuse it.'
-	printf '%s\n' 'The rationale, resolution and stack are evidence about the claim, not'
-	printf '%s\n' 'what is being judged. A rationale that cites a specific project, plugin'
-	printf '%s\n' 'or helper records where the lesson was learned, and that is not by'
-	printf '%s\n' 'itself a reason to refuse. Refuse on the evidence only when it shows the'
-	printf '%s\n\n' 'claim itself depends on a version.'
-	printf '%s\n' 'Refuse unless the claim is true independent of any version of any'
-	printf '%s\n\n' 'tool named in its stack.'
-	printf '%s\n' 'Two things make a justification wrong, and both are refusals:'
-	printf '%s\n' '- asserting one remedy is required when other standard remedies exist'
-	printf '%s\n\n' '- claiming anything the cited evidence does not actually show'
-	printf '%s\n' 'Write why this lesson holds regardless of version:'
-}
-
-# Identify the question a refusal answered: the prompt's instructions and the
-# model that read them (ONL-112). A refusal is held only while both are
-# unchanged, so a rewritten prompt (as ONL-187 did) or a different model
-# re-asks each refused candidate once instead of trusting an answer to a
-# question nobody is asking any more. librarian_body_hash normalizes case and
-# whitespace, so reflowing the prompt does not re-bill anything.
-#
-# Usage: librarian_lesson_auto_justify_fingerprint [model]
-librarian_lesson_auto_justify_fingerprint() {
-	librarian_body_hash "$(_librarian_lesson_auto_justify_preamble)
-model: ${1:-}"
-}
-
-# Record a refusal on the proposal so the review walk can show why the model
-# declined. `REFUSE: <reason>` keeps the reason; a bare `REFUSE` is still
-# recorded, with reason null, so "refused without saying why" stays
-# distinguishable from "never asked".
-#
-# Deliberately NOT a decline: a decline is terminal, and a refused candidate
-# belongs to a human. A later refusal overwrites the earlier one. Best effort --
-# a failed write must not turn a real refusal into a different outcome.
-#
-# The fingerprint is what holds the refusal against the next scan; see
-# librarian_lesson_auto_justify_fingerprint.
-#
-# Usage: _librarian_lesson_auto_record_refusal <proposal_path> <response> <fingerprint>
-_librarian_lesson_auto_record_refusal() {
-	local path="$1" response="$2" fingerprint="${3:-}"
-	local reason now updated
-	reason=$(printf '%s' "$response" | sed -E 's/^REFUSE[[:space:]]*:?[[:space:]]*//')
-	now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-	updated=$(jq --arg r "$reason" --arg at "$now" --arg f "$fingerprint" \
-		'.auto_refusal = {reason: (if $r == "" then null else $r end), refused_at: $at}
-		 + (if $f == "" then {} else {fingerprint: $f} end)' \
-		"$path" 2>/dev/null) || return 0
-	librarian_lesson_write_atomic "$path" "$updated" >/dev/null 2>&1 || true
-}
+# It confirms nothing. Since step 5 (ONL-318) the only way into the portable
+# tier is a person's nominate or, from step 6, recurrence (ADR-005 D7). It
+# juries only lessons recorded asserted_by "model", which are judged on the
+# harder rubric (librarian_lesson_rubric_id_for_visibility) and held for the
+# veto window (librarian_lesson_promote). A human-confirmed lesson waits for
+# the attended walk.
 
 # Record why promote refused a lesson the jury just judged (ONL-220). The
 # verdict is already on disk, so the lesson is stranded until someone runs
 # `lessons promote <id>`, and promote's stderr is the only account of why. No
 # person is present to read it, so it goes on the envelope, where `lessons
 # show` prints it. Promote's stamp clears it on a later success. Best effort,
-# like the refusal record above: a failed write leaves the lesson stranded
+# like any record written here: a failed write leaves the lesson stranded
 # exactly as before, and still counted at SessionStart.
 #
 # Usage: _librarian_lesson_auto_record_promote_error <proposal_path> <stderr>
@@ -155,193 +28,6 @@ _librarian_lesson_auto_record_promote_error() {
 		'.promote_error = {reason: (if $r == "" then null else $r end), refused_at: $at}' \
 		"$path" 2>/dev/null) || return 0
 	librarian_lesson_write_atomic "$path" "$updated" >/dev/null 2>&1 || true
-}
-
-# The lesson_auto.on_refusal policy: `decline` (the default) or `hold`.
-#
-# Under hold, a refusal waits for a person. Nobody came: 41 of the 52 pending
-# candidates in the store this was measured on were refusals, each surfaced at
-# every SessionStart while the stage, by design, never asked again. A decline
-# is terminal, so only the word itself or no value declines; anything else is
-# read as hold, since a typo must not be what makes a decision permanent.
-#
-# Usage: _librarian_lesson_auto_declines_refusals && ...
-_librarian_lesson_auto_declines_refusals() {
-	local policy
-	policy=$(librarian_config_get '.librarian.lesson_auto.on_refusal' 2>/dev/null)
-	case "$policy" in '' | null | decline) return 0 ;; *) return 1 ;; esac
-}
-
-# Decline a refused candidate: status `declined`, and a row in declined.jsonl,
-# the ledger of machine verdicts, carrying the model's recorded reason. Not
-# passed.jsonl, which records a person's intent and must not be mixed with a
-# model's (librarian_lesson_pass). The proposal stays where it is, so
-# librarian_lesson_seen never re-proposes its artifact.
-#
-# Usage: _librarian_lesson_auto_decline <key> <lesson_id> <proposal_path>
-_librarian_lesson_auto_decline() {
-	local key="$1" lesson_id="$2" path="$3"
-	local artifact_id reason now updated
-	artifact_id=$(jq -r '.artifact_id // ""' "$path" 2>/dev/null)
-	reason=$(jq -r '.auto_refusal.reason // ""' "$path" 2>/dev/null)
-	now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-	updated=$(jq --arg t "$now" '.status = "declined" | .declined_at = $t' "$path" 2>/dev/null) || return 1
-	[[ -z "$updated" || "$updated" == "null" ]] && return 1
-	librarian_lesson_write_atomic "$path" "$updated" >/dev/null 2>&1 || return 1
-	librarian_lesson_append_declined "$key" "$artifact_id" auto_refused "$reason" "" "$lesson_id"
-}
-
-# Announce the model's answer for one parked candidate (ONL-116). On a
-# refusal, only whether a reason was given rides on the bus; the reason itself
-# is on the proposal, recorded by _librarian_lesson_auto_record_refusal.
-#
-# Usage: _librarian_lesson_auto_emit_asserted <lesson_id> <outcome> [response]
-_librarian_lesson_auto_emit_asserted() {
-	local id="$1" outcome="$2" response="${3:-}" payload
-	if [[ "$outcome" == "refused" ]]; then
-		local reason
-		reason=$(printf '%s' "$response" | sed -E 's/^REFUSE[[:space:]]*:?[[:space:]]*//')
-		payload=$(jq -cn --arg id "$id" --argjson g "$([[ -n "$reason" ]] && echo true || echo false)" \
-			'{lesson_id: $id, outcome: "refused", reason_given: $g}')
-	else
-		payload=$(jq -cn --arg id "$id" --arg o "$outcome" '{lesson_id: $id, outcome: $o}')
-	fi
-	librarian_lesson_emit "librarian.lesson.asserted" "$payload"
-}
-
-# Auto-confirm one pending candidate. Prints exactly one of:
-#   confirmed:<id>             a parked candidate the model justified, or a
-#                              versioned or no_stack one, which needs no
-#                              justification; either is model-asserted and
-#                              awaits a jury
-#   skipped:not_pending        already confirmed, judged, passed or declined
-#   skipped:not_parked         none of unscoped, versioned or no_stack; nothing
-#                              to assert
-#   skipped:unresolved         an entry no source versioned (D6); left for a
-#                              person
-#   skipped:no_justification   the model refused under the hold policy; left
-#                              pending for a human, recorded as .auto_refusal
-#   declined:no_justification  the model refused under the decline policy
-#   skipped:held               a person deferred or unconfirmed it (.auto_hold)
-#   skipped:refused            already refused by this prompt and model, under
-#                              the hold policy
-#   declined:refused           the same, under the decline policy: retired
-#                              without asking again
-#   unavailable                infrastructure, or a lesson_auto.visibility
-#                              confirm would refuse; nothing written
-#
-# The skips are what keep this loop from re-billing the same refusal on every
-# scan and from undoing a person's "not now" (ONL-112). declined:refused is
-# the backlog those skips left under the hold policy, retired at no cost.
-# None of them asks the model, so none emits librarian.lesson.asserted.
-#
-# Every other outcome emits librarian.lesson.asserted.
-#
-# Usage: librarian_lesson_auto_confirm_one <key> <lesson_id>
-librarian_lesson_auto_confirm_one() {
-	local key="$1"
-	local lesson_id="$2"
-	[[ -z "$key" || -z "$lesson_id" ]] && { printf 'unavailable'; return 0; }
-
-	local path candidate
-	path="$(librarian_lessons_dir "$key")/proposals/${lesson_id}.json"
-	[[ -f "$path" ]] || { _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0; }
-	candidate=$(jq -c '.candidate' "$path" 2>/dev/null) \
-		|| { _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0; }
-
-	# The stage only offers pending candidates, but a direct caller may not,
-	# and a second decline would write a second ledger row.
-	if ! jq -e '(.status // "pending") == "pending"' "$path" >/dev/null 2>&1; then
-		printf 'skipped:not_pending'
-		return 0
-	fi
-
-	# Before the scope check, so a person's hold reads as a hold whatever the
-	# candidate's scope.
-	if jq -e 'has("auto_hold")' "$path" >/dev/null 2>&1; then
-		printf 'skipped:held'
-		return 0
-	fi
-
-	local scope_kind
-	scope_kind=$(printf '%s' "$candidate" | jq -r '.applies_to.scope.kind // ""' 2>/dev/null)
-	case "$scope_kind" in
-		unscoped | versioned | no_stack) ;;
-		*) printf 'skipped:not_parked'; return 0 ;;
-	esac
-
-	# D6: an entry no source could version keeps the lesson local until a
-	# person supplies the version. Checked before any model call, so a held
-	# candidate costs nothing on later scans either.
-	# Fails closed: only an object evidence whose unresolved is absent, null or
-	# an empty array clears the candidate. Any other value (a non-array, a
-	# string evidence) and any jq error hold it.
-	if ! printf '%s' "$candidate" | jq -e '(.evidence | type) == "object"
-		and ((.evidence.unresolved // []) | type == "array" and length == 0)' >/dev/null 2>&1; then
-		printf 'skipped:unresolved'
-		return 0
-	fi
-
-	# Checked before the model call, not after: librarian_lesson_confirm refuses
-	# a justification at private visibility, so a misconfigured value used to
-	# pay for an answer that could never be written, on every scan.
-	local visibility
-	visibility=$(librarian_config_get '.librarian.lesson_auto.visibility' 2>/dev/null)
-	case "$visibility" in ''|null) visibility="org" ;; esac
-	case "$visibility" in
-		org | public) ;;
-		*) _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0 ;;
-	esac
-
-	# A versioned candidate already names the versions it holds for, so there
-	# is nothing for the model to justify and no call to pay for. Only the
-	# confirm was waiting on a person, and model-asserted it is judged on the
-	# harder rubric and held for the veto window. A no_stack candidate has
-	# nothing to version either.
-	if [[ "$scope_kind" == "versioned" || "$scope_kind" == "no_stack" ]]; then
-		librarian_lesson_confirm "$key" "$lesson_id" "$visibility" "" model \
-			>/dev/null 2>&1 || { _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0; }
-		_librarian_lesson_auto_emit_asserted "$lesson_id" asserted
-		printf 'confirmed:%s' "$lesson_id"
-		return 0
-	fi
-
-	local model fingerprint justification
-	model=$(librarian_config_get '.librarian.lesson_transform.model' 2>/dev/null)
-	case "$model" in null) model="" ;; esac
-	fingerprint=$(librarian_lesson_auto_justify_fingerprint "$model")
-	if [[ -n "$fingerprint" ]] && jq -e --arg f "$fingerprint" \
-		'.auto_refusal.fingerprint == $f' "$path" >/dev/null 2>&1; then
-		if _librarian_lesson_auto_declines_refusals \
-			&& _librarian_lesson_auto_decline "$key" "$lesson_id" "$path"; then
-			printf 'declined:refused'
-		else
-			printf 'skipped:refused'
-		fi
-		return 0
-	fi
-
-	justification=$(librarian_lesson_auto_justify "$candidate" "$model")
-
-	# Empty is infrastructure, not a verdict — the same distinction
-	# librarian_lesson_transform_one draws. Leave the artifact untouched.
-	[[ -z "$justification" ]] && { _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0; }
-	if [[ "$justification" == REFUSE* ]]; then
-		_librarian_lesson_auto_record_refusal "$path" "$justification" "$fingerprint"
-		_librarian_lesson_auto_emit_asserted "$lesson_id" refused "$justification"
-		if _librarian_lesson_auto_declines_refusals \
-			&& _librarian_lesson_auto_decline "$key" "$lesson_id" "$path"; then
-			printf 'declined:no_justification'
-		else
-			printf 'skipped:no_justification'
-		fi
-		return 0
-	fi
-
-	librarian_lesson_confirm "$key" "$lesson_id" "$visibility" "$justification" model \
-		>/dev/null 2>&1 || { _librarian_lesson_auto_emit_asserted "$lesson_id" unavailable; printf 'unavailable'; return 0; }
-	_librarian_lesson_auto_emit_asserted "$lesson_id" asserted
-	printf 'confirmed:%s' "$lesson_id"
 }
 
 # Turns allowed to a dispatched judge (ONL-168).
@@ -463,9 +149,12 @@ librarian_lesson_auto_judge_one() {
 	esac
 }
 
-# Auto-confirm every pending candidate, then jury as many as the cap allows.
-# A no-op unless lesson_auto.enabled is true, and then it emits nothing, so a
-# scan with no librarian.autojury.complete is a scan where the stage was off.
+# Jury as many model-asserted confirmed lessons as the cap allows. The stage
+# confirms nothing: no model decides that a lesson should leave its project
+# (ADR-005 D7), and recurrence (step 6) is what will feed this jury. Until
+# then a scan juries nothing. A no-op unless lesson_auto.enabled is true, and
+# then it emits nothing, so a scan with no librarian.autojury.complete is a
+# scan where the stage was off.
 #
 # session_id attributes every event the stage causes, including the verdicts
 # and promotions emitted deeper down. LIBRARIAN_SESSION_ID is declared local
@@ -490,17 +179,6 @@ librarian_lesson_auto_stage() {
 	local started_ms
 	started_ms=$(_librarian_lesson_now_ms)
 
-	local id result asserted=0 refused=0 unavailable=0
-	while IFS= read -r id; do
-		[[ -z "$id" ]] && continue
-		result=$(librarian_lesson_auto_confirm_one "$key" "$id")
-		case "$result" in
-			confirmed:*) asserted=$((asserted + 1)) ;;
-			skipped:no_justification | declined:no_justification) refused=$((refused + 1)) ;;
-			unavailable) unavailable=$((unavailable + 1)) ;;
-		esac
-	done < <(librarian_lesson_list_pending "$key" | jq -r '.[].id' 2>/dev/null)
-
 	# The jury is the expensive step, so it is capped. An over-cap candidate
 	# stays `confirmed` and is judged on the next scan — never declined, since
 	# a decline is terminal.
@@ -514,13 +192,12 @@ librarian_lesson_auto_stage() {
 	# human-asserted pass is not held (unlike a model-asserted one), it would
 	# land straight in approved/ — the live sync directory — with no veto
 	# window at all. Read the envelope's asserted_by, not the candidate's
-	# scope kind: version_independent is reachable from both a human's
-	# justification and a model's, and would not tell them apart.
+	# scope kind: the scope says nothing about who confirmed it.
 	#
 	# The loop runs past the cap instead of breaking, only to count what the
 	# cap deferred: a backlog the cap keeps growing is the cost signal ONL-115
 	# has to see.
-	local juried=0 deferred=0
+	local id juried=0 deferred=0
 	while IFS= read -r id; do
 		[[ -z "$id" ]] && continue
 		local proposal_path asserted_by
@@ -538,11 +215,14 @@ librarian_lesson_auto_stage() {
 	local duration_ms
 	duration_ms=$(( $(_librarian_lesson_now_ms) - started_ms ))
 	[[ "$duration_ms" -ge 0 ]] || duration_ms=0
+	# asserted, refused and unavailable counted what the stage's confirm step
+	# did, and step 5 (ONL-318) removed that step. They stay, always 0, only
+	# because the schema requires them; step 6 drops or repurposes them when
+	# recurrence feeds this stage.
 	librarian_lesson_emit "librarian.autojury.complete" "$(jq -cn \
-		--argjson asserted "$asserted" --argjson refused "$refused" \
-		--argjson unavailable "$unavailable" --argjson juried "$juried" \
-		--argjson deferred "$deferred" --argjson duration_ms "$duration_ms" \
-		'{asserted: $asserted, refused: $refused, unavailable: $unavailable,
+		--argjson juried "$juried" --argjson deferred "$deferred" \
+		--argjson duration_ms "$duration_ms" \
+		'{asserted: 0, refused: 0, unavailable: 0,
 		  juried: $juried, deferred_by_cap: $deferred, duration_ms: $duration_ms}')"
 
 	return 0

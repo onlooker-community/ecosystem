@@ -566,10 +566,9 @@ done
 # ---------------------------------------------------------------------------
 # Stage 6 — unattended auto-jury (ONL-111).
 #
-# A no-op unless librarian.lesson_auto.enabled is true. Auto-confirms every
-# parked candidate, then juries as many as max_juries_per_scan allows — the
-# jury is the expensive step, so it alone is capped; confirm is not. An
-# over-cap candidate stays `confirmed` and is retried on a later scan rather
+# A no-op unless librarian.lesson_auto.enabled is true. Confirms nothing;
+# juries up to max_juries_per_scan lessons recorded `asserted_by: model`. An
+# over-cap lesson stays `confirmed` and is retried on a later scan rather
 # than being declined, since a decline is terminal.
 # ---------------------------------------------------------------------------
 librarian_lesson_auto_stage "$PROJECT_KEY" "$SESSION_ID" || true

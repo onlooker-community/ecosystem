@@ -29,31 +29,13 @@
 # one production dispatches — rather than a copy that would keep reporting old
 # rates after the prompt changed.
 #
-# IT JUDGES THE SHAPE PRODUCTION CONFIRMS INTO. librarian_lesson_auto_stage runs
-# auto_confirm_one BEFORE auto_judge_one, on every pending candidate, so every
-# candidate is put through auto_confirm_one here too, which is safe because the
-# store is the sandbox's. For a parked candidate that step rewrites the scope
-# from {"kind":"unscoped"} to
-# {"kind":"version_independent","justification":<one sentence>}, and the judge
-# prompt tells the panel a MODEL asserted exactly that. Judging the raw
-# candidate under that framing asserts a claim it does not make, and it costs
-# real score: measured on three candidates, scope_accuracy fell ~0.11 and
-# grounding ~0.05, in the same direction every time. A versioned or no_stack
-# candidate confirms with no model call and its scope unchanged.
-# `--raw-scope` turns all of that off to reproduce the pre-fix measurement.
-#
-# The justification call IS reproduced. An earlier version rewrote the scope to
-# a bare {"kind":"version_independent"} and skipped the call on the grounds
-# that it "does not change the candidate the panel sees". It does: the sentence
-# lands in the scope the judges read. Without it the panel saw the assertion
-# with its reason stripped, and on 2026-10-19 all 9 scope_accuracy floors in a
-# 13-panel run cited that missing support. A refusal (REFUSE) leaves the
-# candidate pending in production, never juried, so it is not judged here.
-#
-# Nor is a candidate D6 holds. auto_confirm_one answers skipped:unresolved for
-# one carrying a stack entry no source could version, before any model call,
-# and production leaves it for a person. Judging it here would measure a panel
-# production never convenes, so its record says unjudged_reason "unresolved".
+# IT JUDGES ONLY WHAT A PERSON COULD NOMINATE. Since step 5 (ONL-318) nothing
+# unattended confirms a lesson, so a person's nominate is the only way to a
+# jury. Nominate refuses an unscoped candidate, and one carrying a stack entry
+# no source could version until a person settles it (D6), so neither is judged
+# here: its record says unjudged_reason "unscoped" or "unresolved". A versioned
+# or no_stack candidate is judged with its scope unchanged. `--raw-scope` turns
+# this off and judges every candidate, as the pre-fix measurements did.
 #
 # THERE IS NO UNSCOPED COST CAP ANY MORE: the transform no longer routes by
 # version token, so every artifact takes the same path and nothing truncates
@@ -217,8 +199,6 @@ POLICY=$(printf '%s' "$RUBRIC" | jq -r '.gate_policy')
 if [[ "$DRY_RUN" -eq 1 ]]; then
 	printf 'would run %d transform calls + %d judge calls (%d total)\n' \
 		"$SAMPLES" "$(( SAMPLES * 2 ))" "$(( SAMPLES * 3 ))"
-	[[ "$CONFIRM_SHAPE" -eq 1 ]] \
-		&& printf 'plus one justification call per parked candidate (at most %d)\n' "$SAMPLES"
 	printf 'transform model: %s\njudge model:     %s\n' "${TRANSFORM_MODEL:-default}" "$JUDGE_MODEL"
 	printf 'rubric:          %s (threshold %s, gate %s)\n' "$RUBRIC_ID" "$THRESHOLD" "$POLICY"
 	printf 'corpus:          %s (%d usable, mode %s)\n' "$ARTIFACTS_FROM" "$CORPUS_SIZE" "$SAMPLE_MODE"
@@ -305,18 +285,21 @@ for f in "${SELECTED[@]}"; do
 	if [[ "$candidate" != "null" && -n "$candidate" ]]; then
 		judgeable=1
 		if [[ "$CONFIRM_SHAPE" -eq 1 ]]; then
-			# Every candidate, as librarian_lesson_auto_stage does: it costs no
-			# model call for a versioned or no_stack one, and it is where D6
-			# holds a candidate with an unresolved entry. Anything not confirmed
-			# keeps the raw candidate in the record, so what was held or refused
-			# stays readable, but it is not judged: production never convenes a
-			# panel for it.
-			confirm_outcome=$(librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$lesson_id")
-			case "$confirm_outcome" in
-				confirmed:*) candidate=$(jq -c '.candidate' "$path" 2>/dev/null) || candidate='null' ;;
-				skipped:unresolved) judgeable=0; unjudged_reason="unresolved" ;;
-				*:no_justification) judgeable=0; unjudged_reason="no_justification" ;;
-				*) judgeable=0; unjudged_reason="not_confirmed" ;;
+			# Judge only what a person could nominate. Since step 5 (ONL-318)
+			# nothing unattended confirms a lesson, so nominate is the only
+			# way to a jury, and nominate refuses an unscoped candidate and
+			# one with an unresolved entry until a person settles it (D6).
+			# The unresolved check fails closed: only an object evidence whose
+			# unresolved is absent, null or empty clears the candidate.
+			case "$(printf '%s' "$candidate" | jq -r '.applies_to.scope.kind // ""' 2>/dev/null)" in
+				versioned | no_stack)
+					if ! printf '%s' "$candidate" | jq -e '(.evidence | type) == "object"
+						and ((.evidence.unresolved // []) | type == "array" and length == 0)' >/dev/null 2>&1; then
+						judgeable=0; unjudged_reason="unresolved"
+					fi
+					;;
+				unscoped) judgeable=0; unjudged_reason="unscoped" ;;
+				*) judgeable=0; unjudged_reason="not_nominable" ;;
 			esac
 		fi
 		[[ "$judgeable" -eq 1 ]] \
@@ -349,22 +332,18 @@ for f in "${SELECTED[@]}"; do
 			# failure so a short batch cannot masquerade as a low pass rate.
 			printf 'x' >&2
 		fi
-	# skipped: under the hold policy, declined: under the decline policy. Both
-	# are the same refusal, so both are measured as one.
-	elif [[ "$unjudged_reason" == "no_justification" ]]; then
-		printf 'r' >&2
 	elif [[ "$unjudged_reason" == "unresolved" ]]; then
 		printf 'h' >&2
+	elif [[ "$unjudged_reason" == "unscoped" ]]; then
+		printf 'u' >&2
 	else
 		printf '%s' "${outcome:0:1}" >&2
 	fi
 
-	# The refusal reason sits beside the claim it refused, which is what the
-	# false-refusal measurement hand-labels (ONL-183).
+	# Nothing refuses a candidate since step 5 (ONL-318), and nothing confirms
+	# one here, but both fields stay in the record so new samples keep the
+	# shape of the committed ones.
 	refusal_reason='null'
-	if [[ "$confirm_outcome" == *":no_justification" && -f "$path" ]]; then
-		refusal_reason=$(jq -c '.auto_refusal.reason // null' "$path" 2>/dev/null) || refusal_reason='null'
-	fi
 
 	jq --arg aid "$aid" --arg lid "$lesson_id" --arg out "$outcome" \
 		--arg jsk "$judged_scope_kind" --arg co "$confirm_outcome" \

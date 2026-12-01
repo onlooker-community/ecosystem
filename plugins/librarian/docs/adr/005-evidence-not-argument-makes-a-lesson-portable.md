@@ -97,8 +97,9 @@ still reads `confirmed` on disk.
 - A hosted service versioned only by a date, such as a `compatibility_date`, gives no range, so a
   lesson that rests on one alone cannot be nominated until the spec's open question 2 is
   settled. Keep local is the way out for those until then.
-- The justify path still runs under `lesson_auto.enabled` until rollout step 5 removes it. Until
-  then a scan can still assert version-independence on a parked candidate, as ADR-004 allowed.
+- From step 5 to step 6 nothing unattended confirms a lesson, so `lesson_auto` has nothing to
+  jury until recurrence feeds it. Step 5 also removed the plain auto-confirm of fully resolved
+  candidates, which D9 did not name, because it let a model confirm a lesson with no recurrence.
 - ONL-198's review of `lesson_auto` changes subject. It was to measure the justify path; with
   that path retired, it becomes a review of recurrence-fed unattended verdicts.
 
@@ -110,7 +111,7 @@ Each step ships as its own PR, in order.
 2. Done. Observe, with its resolution measurement.
 3. Done. The transform changes and the promote key set.
 4. Done. The review actions, the removal of `confirm`, and this ADR.
-5. The retirement of the justify path (D9).
+5. Done. The retirement of the justify path and the unattended confirm (D9, ONL-318).
 6. Recurrence, behind `librarian.lesson_recur.enabled`, with its threshold measurement.
 
 The walk of the 53 pending candidates happens after step 4: `lessons reobserve --all`, then

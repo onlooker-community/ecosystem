@@ -183,6 +183,15 @@ _LESSON_RUBRICS=(lesson-promotion lesson-promotion-public lesson-promotion-publi
 	[[ "$d" != *"narrower than the lesson holds"* ]]
 }
 
+@test "no lesson rubric's scope_accuracy mentions version_independent" {
+	run jq -r '.librarian.lesson_judging.rubrics[]
+		| .criteria[] | select(.name == "scope_accuracy") | .description' \
+		"${REPO_ROOT}/plugins/librarian/config.json"
+	[ "$status" -eq 0 ] || return 1
+	[ "$(printf '%s\n' "$output" | grep -c .)" -eq 3 ] || return 1
+	[[ "$output" != *version_independent* ]]
+}
+
 @test "the criteria renderer gives each criterion its weight, floor and definition" {
 	run librarian_lesson_rubric_render_criteria "$(librarian_lesson_rubric_get lesson-promotion-public)"
 	[ "$status" -eq 0 ] || return 1

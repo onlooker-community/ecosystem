@@ -70,8 +70,7 @@ _seed_artifact_unversioned() {
 # the manifest into its sandbox.
 #
 # Without one, Observe versions nothing, every stack entry is unresolved, and
-# D6 holds the candidate before any judge: auto_confirm_one answers
-# skipped:unresolved, exactly as production would.
+# D6 holds the candidate before any judge, exactly as production would.
 #
 # Usage: _register_repo <package> <version> [project_key]
 _register_repo() {
@@ -375,14 +374,11 @@ STUB
 	jq -e '.gate.pass_rate == null' "${OUT}/stats.json" >/dev/null
 }
 
-@test "a parked candidate is judged in the shape production confirms it into" {
-	# librarian_lesson_auto_confirm_one rewrites a parked candidate's scope to
-	# {"kind":"version_independent"} BEFORE auto_judge_one sees it, and the
-	# judge prompt asserts "a MODEL asserted that this lesson holds regardless
-	# of version". Judging the raw {"kind":"unscoped"} candidate asserts a claim
-	# the candidate does not make. Measured on three real candidates: that
-	# mismatch cost scope_accuracy ~0.11 and grounding ~0.05, in the same
-	# direction every time.
+@test "a parked candidate is recorded as not judged, because nominate refuses it" {
+	# Since step 5 (ONL-318) nothing unattended confirms a lesson, so the only
+	# way to a jury is a person's nominate, and nominate refuses an unscoped
+	# candidate. Judging one here would measure a panel production never
+	# convenes.
 	_stub_parked_claude
 	_seed_artifact_unversioned A1
 	_register_repo bats 1.0.0-beta.1
@@ -392,64 +388,12 @@ STUB
 	[ "$status" -eq 0 ] || return 1
 
 	jq -e '.candidates[0].parked == true' "${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.candidates[0].judged_scope_kind == "version_independent"' \
+	jq -e '.candidates[0].unjudged_reason == "unscoped"' "${OUT}/samples.json" >/dev/null || return 1
+	jq -e '.candidates[0].verdicts == [] and .candidates[0].judged_scope_kind == null' \
+		"${OUT}/samples.json" >/dev/null || return 1
+	jq -e '.candidates[0].confirm_outcome == null and .candidates[0].refusal_reason == null' \
 		"${OUT}/samples.json" >/dev/null || return 1
 	jq -e '.confirm_shape == true' "${OUT}/samples.json" >/dev/null
-}
-
-@test "a parked candidate reaches the judges carrying the model's justification" {
-	# Production confirms through librarian_lesson_confirm, which writes
-	# {kind: "version_independent", justification: <sentence>}. Judging the
-	# bare {kind: "version_independent"} shows the panel an assertion with its
-	# reason stripped, and every scope_accuracy floor in the 2026-10-19 control
-	# arm (9 of 9) cited exactly that missing support.
-	_stub_parked_claude "Assertions on the log hold whatever the tool versions are."
-	_seed_artifact_unversioned A1
-	_register_repo bats 1.0.0-beta.1
-
-	run "$HARNESS" --samples 1 --project-key "$PROJECT_KEY" \
-		--artifacts-from "$CORPUS" --out "$OUT"
-	[ "$status" -eq 0 ] || return 1
-
-	jq -e '.candidates[0].confirm_outcome | startswith("confirmed:")' \
-		"${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.candidates[0].candidate.applies_to.scope.justification
-		== "Assertions on the log hold whatever the tool versions are."' \
-		"${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.candidates[0].verdicts | length == 2' "${OUT}/samples.json" >/dev/null
-}
-
-@test "a refused justification is left unjudged, as production never juries it" {
-	# auto_confirm_one declines a REFUSE under the default policy, and the
-	# candidate never reaches a jury, so judging it here would measure a
-	# panel production never convenes.
-	_stub_parked_claude "REFUSE"
-	_seed_artifact_unversioned A1
-	_register_repo bats 1.0.0-beta.1
-
-	run "$HARNESS" --samples 1 --project-key "$PROJECT_KEY" \
-		--artifacts-from "$CORPUS" --out "$OUT"
-	[ "$status" -eq 0 ] || return 1
-
-	jq -e '.candidates[0].confirm_outcome == "declined:no_justification"' \
-		"${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.candidates[0].verdicts == []' "${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.n == 0' "${OUT}/stats.json" >/dev/null
-}
-
-@test "a refused candidate's record carries the model's reason" {
-	# The false-refusal measurement hand-labels refusals as right or wrong,
-	# which needs the reason beside the claim it refused (ONL-183).
-	_stub_parked_claude "REFUSE: The stack names only internal plugins."
-	_seed_artifact_unversioned A1
-	_register_repo bats 1.0.0-beta.1
-
-	run "$HARNESS" --samples 1 --project-key "$PROJECT_KEY" \
-		--artifacts-from "$CORPUS" --out "$OUT"
-	[ "$status" -eq 0 ] || return 1
-
-	jq -e '.candidates[0].refusal_reason == "The stack names only internal plugins."' \
-		"${OUT}/samples.json" >/dev/null
 }
 
 @test "a candidate nobody refused records a null refusal reason" {
@@ -575,7 +519,7 @@ STUB
 }
 
 @test "a candidate with an unresolved entry is recorded as not judged, never reaching a judge" {
-	# D6: auto_confirm_one holds a candidate carrying a stack entry no source
+	# D6: nominate refuses a candidate carrying a stack entry no source
 	# versioned, before any model call, and production never juries it. vite
 	# resolves and gets a range, so the candidate is versioned; zzz-no-such-tool
 	# does not. The harness used to judge every versioned candidate raw.
@@ -605,7 +549,7 @@ STUB
 		"${OUT}/samples.json" >/dev/null || return 1
 	jq -e '.candidates[0].candidate.evidence.unresolved == ["zzz-no-such-tool"]' \
 		"${OUT}/samples.json" >/dev/null || return 1
-	jq -e '.candidates[0].confirm_outcome == "skipped:unresolved"' \
+	jq -e '.candidates[0].confirm_outcome == null' \
 		"${OUT}/samples.json" >/dev/null || return 1
 	jq -e '.candidates[0].unjudged_reason == "unresolved"' \
 		"${OUT}/samples.json" >/dev/null || return 1
@@ -624,7 +568,7 @@ STUB
 		--artifacts-from "$CORPUS" --out "$OUT"
 	[ "$status" -eq 0 ] || return 1
 	jq -e '.candidates[0] | has("unjudged_reason") and .unjudged_reason == null
-		and (.confirm_outcome | startswith("confirmed:"))' "${OUT}/samples.json" >/dev/null
+		and .confirm_outcome == null' "${OUT}/samples.json" >/dev/null
 }
 
 @test "the sandbox sees every registered repo, not only the measured project's" {

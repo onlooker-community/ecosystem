@@ -434,13 +434,13 @@ librarian_cli_lessons_list() {
 		printf 'No %s lessons.\n' "$status"
 		return 0
 	fi
-	# A parked candidate is marked, because the walk has to ask for a
-	# justification on one and must not offer private. Without the marker the
-	# only signal is a refusal after the fact.
+	# A candidate with no derivable range is marked, because nominate has to
+	# ask for versions on one. Without the marker nothing on the row says why
+	# it is still waiting.
 	#
-	# A pending candidate with an unresolved entry is marked too: the unattended
-	# path never confirms one (D6), so the person reading this list is its only
-	# way out, and nothing else on the row says why it is still waiting. The
+	# A pending candidate with an unresolved entry is marked too: nothing
+	# confirms one until a person settles the entry (D6), so the person reading
+	# this list is its only way out, and nothing else on the row says why it is still waiting. The
 	# test is the gate's own, negated, so a candidate the gate holds because it
 	# cannot read the evidence is marked too, and the condition always yields a
 	# value: one that yielded nothing would drop the row from the list.
@@ -487,15 +487,15 @@ librarian_cli_lessons_show() {
 			   elif .candidate.applies_to.scope.kind == "no_stack"
 			   then "   — names no tool"
 			   else "" end),
-		# Entries no source could version: why the unattended path left this
-		# candidate for a person (D6).
+		# Entries no source could version: why this candidate waits for a
+		# person (D6).
 		(if ((.candidate.evidence | objects | .unresolved) // []) | . != [] then
 			"unresolved:  \((.candidate.evidence.unresolved)
 				| if type == "array" then join(", ") else tojson end)"
 		 else empty end),
 		# Why the unattended path declined to assert version-independence
-		# (ONL-183). Shown so the human deciding knows what the model
-		# objected to; absent when nothing refused it.
+		# (ONL-183; a path retired in step 5). Shown as history; absent when
+		# nothing refused it.
 		(if .auto_refusal then
 			"refused:     \(.auto_refusal.reason // "(no reason given)")"
 		 else empty end),
@@ -863,10 +863,11 @@ librarian_cli_lessons_promote() {
 	printf 'Lesson %s promoted.\n' "$lesson_id"
 }
 
-# Defer a pending candidate: it stays in the human queue, and is held against
-# the unattended stage so the next scan does not confirm it on a model's word
-# (ONL-112). It used to write nothing at all, which was harmless only while
-# nobody but a person could confirm a lesson.
+# Defer a pending candidate: it stays in the human queue, and the hold records
+# a person's "not yet" so recurrence (ADR-005 step 6) will respect it. Nothing
+# unattended confirms a lesson since step 5, so today the hold is read by
+# nothing (ONL-112). It used to write nothing at all, which was harmless only
+# while nobody but a person could confirm a lesson.
 #
 # Usage: librarian_cli lessons defer <lesson_id> [cwd]
 librarian_cli_lessons_defer() {

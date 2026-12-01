@@ -123,15 +123,11 @@ librarian_lesson_judge_prompt() {
 	criteria=$(librarian_lesson_rubric_render_criteria "$rubric") || return 0
 
 	# What the judges are told about the scope must be true of the scope they
-	# are handed. Only a version_independent scope is a model's assertion: the
-	# transform derives a versioned scope by a fixed rule from versions Observe
-	# read (D4), and a no_stack one names no tool at all. Telling the judges a
-	# model asserted version independence on those had them judge a claim
-	# nobody made.
+	# are handed. The transform derives a versioned scope by a fixed rule from
+	# versions Observe read (D4), and a no_stack one names no tool at all.
+	# Any other kind, such as a stored version_independent, gets no framing.
 	local framing
 	case "$(printf '%s' "$candidate" | jq -r '.applies_to.scope.kind? // ""' 2>/dev/null)" in
-		version_independent)
-			framing='A MODEL asserted that this lesson holds regardless of version; judge that assertion.' ;;
 		versioned)
 			framing='No model chose the version ranges in applies_to. They were derived by a fixed rule from the versions read from the project, shown in observed_on: for a version X.Y.Z with X of 1 or more, >=X.Y.Z <X+1; for 0.Y.Z, >=0.Y.Z <0.Y+1. Judge whether the claim plausibly holds across each range, given what was observed.' ;;
 		no_stack)

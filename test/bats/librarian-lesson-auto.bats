@@ -6,6 +6,7 @@
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
+	source "${BATS_TEST_DIRNAME}/../helpers/librarian-lesson.bash"
 	setup_test_env
 	PLUGIN_ROOT="${REPO_ROOT}/plugins/librarian"
 	export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
@@ -26,7 +27,7 @@ _candidate() {
 # a human. Legal while pending and nowhere else (ONL-107).
 _unscoped() { printf '%s' '{"kind":"unscoped"}'; }
 
-# A bound candidate: needs no justification to confirm.
+# A bound candidate: its scope is already bound, so it is not parked.
 _versioned() { printf '%s' '{"kind":"versioned","versions":{"vite":"<6"}}'; }
 
 _auto_setup() {
@@ -57,44 +58,35 @@ _seed_pending_unscoped() {
 		"$(_candidate "$(_unscoped)")" "01M3B87J7046SJE5BECNMP670K"
 }
 
-# A pending proposal with a bound version range — not parked, so auto-confirm
-# has nothing to assert.
+# A pending proposal with a bound version range — not parked, so the unattended
+# stage has no scope question to raise. It confirms nothing either way.
 _seed_pending() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
 		"$(_candidate "$(_versioned)")" "01KZ45MKAM734ZS7JK24D2DK0R"
 }
 
-# _seed_pending_unscoped with the marker spliced into the candidate's claim, so
-# the stubbed `claude` can select a branch on it.
-_seed_pending_unscoped_marked() {
+# _seed_pending with the marker spliced into the candidate's claim, so the
+# stubbed `claude` can select a branch on it.
+_seed_pending_marked() {
 	local marker="$1"
 	local candidate
-	candidate=$(_candidate "$(_unscoped)" | jq -c --arg m "$marker" '.claim = .claim + " " + $m')
-	librarian_lesson_write_proposal "$PROJECT_KEY" "$candidate" "01M3B87J7046SJE5BECNMP670K"
+	candidate=$(_candidate "$(_versioned)" | jq -c --arg m "$marker" '.claim = .claim + " " + $m')
+	librarian_lesson_write_proposal "$PROJECT_KEY" "$candidate" "01KZ45MKAM734ZS7JK24D2DK0R"
 }
 
-# _seed_pending_unscoped with a different artifact id, so two proposals can
-# coexist without colliding on the same source artifact.
-_seed_pending_unscoped_other() {
+# A second versioned pending proposal, from a different source artifact, so two
+# can coexist.
+_seed_pending_other() {
 	librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "$(_unscoped)")" "01M3B87J7046SJE5BECNMP671Z"
+		"$(_candidate "$(_versioned)")" "01M3B87J7046SJE5BECNMP671Z"
 }
 
-@test "confirm records asserted_by human by default" {
-	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
-	jq -e '.asserted_by == "human"' "${LESSONS_DIR}/proposals/${id}.json"
-}
-
-@test "confirm records asserted_by model when told" {
-	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version" model
-	jq -e '.asserted_by == "model"' "${LESSONS_DIR}/proposals/${id}.json"
-	jq -e '.candidate.applies_to.scope.kind == "version_independent"
-	   and (.candidate.applies_to.scope | has("versions") | not)' \
-		"${LESSONS_DIR}/proposals/${id}.json"
+_enable_auto() {
+	mkdir -p "${PROJECT_REPO}/.claude"
+	jq -cn --argjson cap "${1:-1}" \
+		'{librarian: {lesson_auto: {enabled: true, max_juries_per_scan: $cap}}}' \
+		> "${PROJECT_REPO}/.claude/settings.json"
+	librarian_config_load "$PROJECT_REPO"
 }
 
 @test "rubric selection is unchanged for a human assertion" {
@@ -137,8 +129,8 @@ _seed_pending_unscoped_other() {
 
 @test "a model-asserted lesson is rejected at a score the human floor would pass" {
 	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless of version" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 	# scope_accuracy 0.75 clears the human floor (0.70) and fails the model one (0.80).
 	verdicts='[{"score":0.9,"passed":true,"judge_type":"standard","criterion_scores":{"grounding":0.9,"scope_accuracy":0.75,"generality":0.9,"disclosure":0.99}},
 	           {"score":0.9,"passed":true,"judge_type":"adversarial","criterion_scores":{"grounding":0.9,"scope_accuracy":0.75,"generality":0.9,"disclosure":0.99}}]'
@@ -146,269 +138,6 @@ _seed_pending_unscoped_other() {
 	[ "$status" -eq 0 ]
 	jq -e '.status == "rejected" and .verdict.failed_criterion == "scope_accuracy"' \
 		"${LESSONS_DIR}/proposals/${id}.json"
-}
-
-# ----------------------------------------------------------------------------
-# Task 5: auto-confirm — the model writes the version-independence
-# justification instead of a human.
-# ----------------------------------------------------------------------------
-
-_auto_stub() {
-	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
-	mkdir -p "$STUB_BIN"
-	cat > "${STUB_BIN}/claude" <<'STUB'
-#!/usr/bin/env bash
-prompt=$(cat)
-[[ -n "${STUB_PROMPT_LOG:-}" ]] && printf '%s' "$prompt" > "$STUB_PROMPT_LOG"
-if [[ "$prompt" == *"refuse-with-reason"* ]]; then
-  printf '%s' "REFUSE: The stack names only this repository's own plugins."
-elif [[ "$prompt" == *"refuse-justification"* ]]; then
-  printf '%s' 'REFUSE'
-elif [[ "$prompt" == *"why this lesson holds regardless of version"* ]]; then
-  printf '%s' 'The failure is a property of the exec boundary, not of any release.'
-else
-  printf '%s' ''
-fi
-STUB
-	chmod +x "${STUB_BIN}/claude"
-	export PATH="${STUB_BIN}:${PATH}"
-}
-
-@test "auto_justify returns a one-line justification" {
-	_auto_setup; _auto_stub
-	run librarian_lesson_auto_justify "$(_candidate "$(_unscoped)")"
-	[ "$status" -eq 0 ]
-	[[ "$output" == *"exec boundary"* ]] || return 1
-	[ "$(printf '%s' "$output" | wc -l | tr -d ' ')" -le 1 ]
-}
-
-@test "auto_confirm_one confirms a parked candidate as model-asserted" {
-	_auto_setup; _auto_stub
-	# unresolved: [] -- every stack entry was versioned, so nothing holds it back.
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "$(_unscoped)" | jq -c '.evidence.unresolved = []')" \
-		"01M3B87J7046SJE5BECNMP670K")
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$status" -eq 0 ]
-	[ "$output" = "confirmed:${id}" ]
-	jq -e '.status == "confirmed" and .asserted_by == "model"
-	   and .candidate.applies_to.scope.kind == "version_independent"' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-}
-
-# Usage: _on_refusal <decline|hold>
-_on_refusal() {
-	mkdir -p "${PROJECT_REPO}/.claude"
-	jq -cn --arg p "$1" '{librarian: {lesson_auto: {on_refusal: $p}}}' \
-		> "${PROJECT_REPO}/.claude/settings.json"
-	librarian_config_load "$PROJECT_REPO"
-}
-
-@test "under the hold policy a refusal leaves the candidate pending and writes no decline" {
-	_auto_setup; _auto_stub; _on_refusal hold
-	id=$(_seed_pending_unscoped_marked "refuse-justification")
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:no_justification" ]
-	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json"
-	[ ! -f "${LESSONS_DIR}/declined.jsonl" ]
-}
-
-@test "under the hold policy a refusal records the model's reason on the proposal" {
-	_auto_setup; _auto_stub; _on_refusal hold
-	id=$(_seed_pending_unscoped_marked "refuse-with-reason")
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:no_justification" ] || return 1
-	jq -e '.status == "pending"
-	   and .auto_refusal.reason == "The stack names only this repository'"'"'s own plugins."
-	   and (.auto_refusal.refused_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T"))' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
-	# The reason is for a human; it is not a decline, which would be terminal.
-	[ ! -f "${LESSONS_DIR}/declined.jsonl" ]
-}
-
-@test "a bare REFUSE is still recorded, with no reason" {
-	_auto_setup; _auto_stub
-	id=$(_seed_pending_unscoped_marked "refuse-justification")
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
-	jq -e 'has("auto_refusal")
-	   and .auto_refusal.reason == null' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "a refusal never leaves a reason on a confirmed lesson" {
-	_auto_setup; _auto_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id" >/dev/null
-	jq -e '.status == "confirmed" and (has("auto_refusal") | not)' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-@test "the justification prompt asks for a reason with every refusal" {
-	_auto_setup; _auto_stub
-	export STUB_PROMPT_LOG="${BATS_TEST_TMPDIR}/prompt.txt"
-	run librarian_lesson_auto_justify "$(_candidate "$(_unscoped)")"
-	[ "$status" -eq 0 ] || return 1
-	grep -q 'REFUSE: ' "$STUB_PROMPT_LOG"
-}
-
-# ONL-187. The model gets the whole candidate, and the prompt used to say only
-# "refuse unless the claim is true". All three false refusals in the 2026-10-22
-# record quoted a rationale that cited this repo's plugins while the claim was
-# general. The prompt now names what it judges and what the rest is for.
-@test "the justification prompt judges the claim, with the rest as evidence" {
-	_auto_setup; _auto_stub
-	export STUB_PROMPT_LOG="${BATS_TEST_TMPDIR}/prompt.txt"
-	run librarian_lesson_auto_justify "$(_candidate "$(_unscoped)")"
-	[ "$status" -eq 0 ] || return 1
-	grep -q 'Judge the claim line, as written' "$STUB_PROMPT_LOG" || return 1
-	grep -q 'Do not restate it as a more general' "$STUB_PROMPT_LOG" || return 1
-	grep -q "names a project's own" "$STUB_PROMPT_LOG" || return 1
-	grep -q 'are evidence about the claim, not' "$STUB_PROMPT_LOG" || return 1
-	grep -q 'itself a reason to refuse' "$STUB_PROMPT_LOG"
-}
-
-@test "an empty model response is infrastructure, not a verdict" {
-	_auto_setup; _auto_stub
-	rm -f "${STUB_BIN}/claude"
-	id=$(_seed_pending_unscoped)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "unavailable" ]
-	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json"
-}
-
-# A versioned candidate already says which versions it holds for, so it needs
-# no justification, and nothing about it was waiting on a person but the
-# confirm itself. Confirmed as model-asserted, it is judged on the harder
-# rubric and held for the veto window like any other unattended lesson.
-@test "auto_confirm_one confirms a versioned candidate as model-asserted, with no model call" {
-	_auto_setup; _auto_stub
-	export STUB_PROMPT_LOG="${BATS_TEST_TMPDIR}/prompt.txt"
-	id=$(_seed_pending)
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "confirmed:${id}" ] || return 1
-	[ ! -f "$STUB_PROMPT_LOG" ] || return 1
-	jq -e '.status == "confirmed" and .asserted_by == "model" and .visibility == "org"
-	   and .candidate.applies_to.scope.kind == "versioned"' \
-		"${LESSONS_DIR}/proposals/${id}.json"
-}
-
-# D6: a candidate with an entry no source could version stays pending for a
-# person. Checked before any model call and before any event.
-
-# Usage: _seed_with <scope_json> <stack_json> <unresolved_json|none>
-_seed_with() {
-	local cand
-	cand=$(_candidate "$1" | jq -c --argjson st "$2" '.applies_to.stack = $st')
-	if [[ "$3" != "none" ]]; then
-		cand=$(printf '%s' "$cand" | jq -c --argjson u "$3" '.evidence.unresolved = $u')
-	fi
-	librarian_lesson_write_proposal "$PROJECT_KEY" "$cand" "01KZ45MKAM734ZS7JK24D2DK0R"
-}
-
-_claude_marker_stub() {
-	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
-	mkdir -p "$STUB_BIN"
-	cat > "${STUB_BIN}/claude" <<'STUB'
-#!/usr/bin/env bash
-touch "${STUB_CALLED_MARKER}"
-printf '%s' 'The failure is a property of the exec boundary, not of any release.'
-STUB
-	chmod +x "${STUB_BIN}/claude"
-	export PATH="${STUB_BIN}:${PATH}"
-	export STUB_CALLED_MARKER="${BATS_TEST_TMPDIR}/claude-called"
-	# The emitter, so the event assertions below are not vacuous.
-	export ONLOOKER_ECOSYSTEM_ROOT="$REPO_ROOT"
-	# shellcheck disable=SC1091
-	source "${PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
-	EVENTS_LOG="${ONLOOKER_DIR}/logs/onlooker-events.jsonl"
-	mkdir -p "$(dirname "$EVENTS_LOG")"
-	: >"$EVENTS_LOG"
-}
-
-@test "a versioned candidate with an unresolved entry is left for a person" {
-	_auto_setup; _claude_marker_stub
-	id=$(_seed_with "$(_versioned)" '["vite","Sentry"]' '["Sentry"]')
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:unresolved" ] || return 1
-	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
-	[ ! -f "$STUB_CALLED_MARKER" ] || return 1
-	[ -f "$EVENTS_LOG" ] || return 1
-	n=$(grep -c '"event_type":"librarian.lesson.asserted"' "$EVENTS_LOG" 2>/dev/null || true)
-	[ "${n:-0}" = "0" ] || return 1
-}
-
-@test "a no_stack candidate with nothing unresolved confirms as model-asserted, with no model call" {
-	_auto_setup; _claude_marker_stub
-	id=$(_seed_with '{"kind":"no_stack"}' '[]' '[]')
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "confirmed:${id}" ] || return 1
-	[ ! -f "$STUB_CALLED_MARKER" ] || return 1
-	jq -e '.status == "confirmed" and .asserted_by == "model" and .visibility == "org"
-	   and .candidate.applies_to.scope.kind == "no_stack"' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
-	# Positive control: the pattern and log path the held test relies on are real.
-	n=$(grep -c '"event_type":"librarian.lesson.asserted"' "$EVENTS_LOG" 2>/dev/null || true)
-	[ "${n:-0}" -ge 1 ]
-}
-
-@test "a parked candidate with an unresolved entry makes no justify call" {
-	_auto_setup; _claude_marker_stub
-	id=$(_seed_with "$(_unscoped)" '["release-please"]' '["release-please"]')
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:unresolved" ] || return 1
-	[ ! -f "$STUB_CALLED_MARKER" ] || return 1
-	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null
-}
-
-# The gate fails closed: anything but an absent, null or empty-array unresolved
-# holds the candidate, as does an evidence that is not an object.
-# Usage: _assert_held <jq_filter_applied_to_candidate>
-_assert_held() {
-	local id
-	id=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
-		"$(_candidate "$(_versioned)" | jq -c "$1")" "01KZ45MKAM734ZS7JK24D2DK0R")
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:unresolved" ] || return 1
-	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
-	[ ! -f "$STUB_CALLED_MARKER" ]
-}
-
-@test "an unresolved of {} holds the candidate" {
-	_auto_setup; _claude_marker_stub
-	_assert_held '.evidence.unresolved = {}'
-}
-
-@test "an unresolved of 0 holds the candidate" {
-	_auto_setup; _claude_marker_stub
-	_assert_held '.evidence.unresolved = 0'
-}
-
-@test "an evidence that is a string holds the candidate" {
-	_auto_setup; _claude_marker_stub
-	_assert_held '.evidence = "oops"'
-}
-
-@test "an unresolved candidate is held before the visibility check, so no unavailable event" {
-	_auto_setup; _claude_marker_stub
-	mkdir -p "${PROJECT_REPO}/.claude"
-	printf '%s' '{"librarian":{"lesson_auto":{"visibility":"private"}}}' \
-		> "${PROJECT_REPO}/.claude/settings.json"
-	librarian_config_load "$PROJECT_REPO"
-	id=$(_seed_with "$(_versioned)" '["vite","Sentry"]' '["Sentry"]')
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "skipped:unresolved" ] || return 1
-	n=$(grep -c '"event_type":"librarian.lesson.asserted"' "$EVENTS_LOG" 2>/dev/null || true)
-	[ "${n:-0}" = "0" ]
-}
-
-@test "a candidate written before unresolved existed behaves as it did" {
-	_auto_setup; _claude_marker_stub
-	id=$(_seed_with "$(_versioned)" '["vite"]' none)
-	jq -e '.candidate.evidence | has("unresolved") | not' \
-		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
-	run librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
-	[ "$output" = "confirmed:${id}" ] || return 1
-	[ ! -f "$STUB_CALLED_MARKER" ] || return 1
 }
 
 # ----------------------------------------------------------------------------
@@ -445,8 +174,8 @@ STUB
 
 @test "auto_judge_one promotes a candidate both judges pass" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$status" -eq 0 ]
 	[ "$output" = "judged:${id}" ]
@@ -458,8 +187,8 @@ STUB
 
 @test "auto_judge_one records a rejection when the adversary fails it" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped_marked "adversary-fails")
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending_marked "adversary-fails")
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$output" = "judged:${id}" ]
 	jq -e '.status == "rejected"' "${LESSONS_DIR}/proposals/${id}.json"
@@ -487,8 +216,8 @@ STUB
 
 @test "auto_judge_one still judges a panel when both agents self-report the same judge_type" {
 	_auto_setup; _jury_stub_self_reports_standard_for_both
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$status" -eq 0 ]
 	[ "$output" = "judged:${id}" ]
@@ -501,8 +230,8 @@ STUB
 
 @test "a judge returning nothing leaves the candidate confirmed for a retry" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	rm -f "${STUB_BIN}/claude"
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$output" = "unavailable" ]
@@ -530,8 +259,8 @@ STUB
 
 @test "a judge that quotes a parameter expansion before its verdict is still judged" {
 	_auto_setup; _jury_stub_quotes_expansion_first
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$output" = "judged:${id}" ] || return 1
 	jq -e '.status == "approved"' "${LESSONS_DIR}/proposals/${id}.json"
@@ -549,17 +278,50 @@ STUB
 	jq -e '.status == "pending"' "${LESSONS_DIR}/proposals/${id}.json"
 }
 
+# Step 5 (ONL-318): no model decides that a lesson should leave its project
+# (ADR-005 D7). Recurrence (step 6) will be the only unattended way in; until
+# then the stage confirms nothing, whatever the candidate's scope.
+@test "the auto stage confirms no pending candidate, whatever its scope" {
+	_auto_setup; _jury_stub; _enable_auto
+	v=$(_seed_pending)
+	u=$(_seed_pending_unscoped)
+	n=$(librarian_lesson_write_proposal "$PROJECT_KEY" \
+		"$(_candidate '{"kind":"no_stack"}' | jq -c '.applies_to.stack = []')" \
+		"01M3B87J7046SJE5BECNMP672Z")
+	[ -n "$n" ] || return 1
+	run librarian_lesson_auto_stage "$PROJECT_KEY"
+	[ "$status" -eq 0 ] || return 1
+	for id in "$v" "$u" "$n"; do
+		jq -e '.status == "pending" and (has("asserted_by") | not)
+			and (has("auto_refusal") | not)' \
+			"${LESSONS_DIR}/proposals/${id}.json" >/dev/null || return 1
+	done
+	[ ! -f "${LESSONS_DIR}/declined.jsonl" ]
+}
+
+@test "the auto stage juries a model-asserted confirmed lesson" {
+	_auto_setup; _jury_stub; _enable_auto
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
+	run librarian_lesson_auto_stage "$PROJECT_KEY"
+	[ "$status" -eq 0 ] || return 1
+	jq -e '.status == "approved" or .status == "rejected"' \
+		"${LESSONS_DIR}/proposals/${id}.json" >/dev/null
+}
+
 # The cap tests exactly what the brief's own assertions would not have caught:
-# `-le 2` / `-ge 1` pass even if the cap did nothing at all. With
-# max_juries_per_scan=1 and two parked candidates, auto_stage auto-confirms
-# BOTH (confirm is not capped — only the jury is), then juries exactly ONE.
+# `-le 2` / `-ge 1` pass even if the cap did nothing at all. The stage confirms
+# nothing, so the two lessons are seeded already confirmed as model. With
+# max_juries_per_scan=1 it juries exactly ONE and leaves the other confirmed.
 @test "the jury cap stops after N candidates and declines nothing" {
 	_auto_setup; _jury_stub
 	mkdir -p "${PROJECT_REPO}/.claude"
 	printf '%s\n' '{"librarian":{"lesson_auto":{"enabled":true,"max_juries_per_scan":1}}}' \
 		> "${PROJECT_REPO}/.claude/settings.json"
 	librarian_config_load "$PROJECT_REPO"
-	a=$(_seed_pending_unscoped); b=$(_seed_pending_unscoped_other)
+	a=$(_seed_pending); b=$(_seed_pending_other)
+	seed_confirmed_lesson "$PROJECT_KEY" "$a" org model || return 1
+	seed_confirmed_lesson "$PROJECT_KEY" "$b" org model || return 1
 	run librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$status" -eq 0 ]
 	# Exactly one proposal reached a jury and got a terminal verdict.
@@ -589,8 +351,8 @@ STUB
 	printf '%s\n' '{"librarian":{"lesson_auto":{"enabled":true}}}' \
 		> "${PROJECT_REPO}/.claude/settings.json"
 	librarian_config_load "$PROJECT_REPO"
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" org "holds regardless of version"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org
 	jq -e '.asserted_by == "human"' "${LESSONS_DIR}/proposals/${id}.json"
 	run librarian_lesson_auto_stage "$PROJECT_KEY"
 	[ "$status" -eq 0 ]
@@ -649,18 +411,17 @@ STUB
 	[[ "$output" == *"versioned"* ]] || return 1
 }
 
-# What the prompt tells the judges about the scope has to be true of it. Only a
-# version_independent scope is a model's assertion; the transform derives a
-# versioned one by D4 from observed versions, and no_stack names no tool.
+# What the prompt tells the judges about the scope has to be true of it. The
+# prompt frames only derived scopes, and a stored version_independent gets no
+# framing.
 
-@test "the judge prompt frames a version_independent scope as a model's assertion" {
+@test "the judge prompt makes no assertion about a stored version_independent scope" {
 	_auto_setup
 	rubric=$(librarian_lesson_rubric_get lesson-promotion-public-auto)
 	run librarian_lesson_judge_prompt \
 		"$(_candidate '{"kind":"version_independent","justification":"j"}')" "$rubric"
 	[ "$status" -eq 0 ] || return 1
-	[[ "$output" == *"A MODEL asserted that this lesson holds regardless of version"* ]] || return 1
-	[[ "$output" != *"No model chose"* ]]
+	[[ "$output" != *"A MODEL asserted"* ]]
 }
 
 @test "the judge prompt frames a versioned scope as derived by rule, not asserted" {
@@ -741,8 +502,8 @@ STUB
 
 @test "auto_judge_one dispatches exactly the prompt the builder returns" {
 	_auto_setup
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 
 	# Capture what the judge actually received on stdin.
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
@@ -774,8 +535,8 @@ STUB
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-emit.sh"
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-cli.sh"
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_confirm "$PROJECT_KEY" "$id" public "holds regardless" model
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" public model
 
 	# Before the jury runs: recording a verdict moves the lesson on.
 	librarian_cli_lessons_judge_prompt "$id" "$PROJECT_REPO" > "${BATS_TEST_TMPDIR}/attended-prompt.txt" || return 1
@@ -866,8 +627,8 @@ STUB
 # override reaches promote because `run` inherits the shell's functions.
 @test "auto_judge_one records promote's refusal on the envelope" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	librarian_author_key() { return 1; }
 	run librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id"
 	[ "$output" = "judged:${id}" ]
@@ -880,8 +641,8 @@ STUB
 
 @test "a later successful promote clears the recorded refusal" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	librarian_author_key() { return 1; }
 	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
 	local p="${LESSONS_DIR}/proposals/${id}.json"
@@ -897,8 +658,8 @@ STUB
 
 @test "a promote that succeeds first time records no refusal" {
 	_auto_setup; _jury_stub
-	id=$(_seed_pending_unscoped)
-	librarian_lesson_auto_confirm_one "$PROJECT_KEY" "$id"
+	id=$(_seed_pending)
+	seed_confirmed_lesson "$PROJECT_KEY" "$id" org model || return 1
 	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
 	jq -e 'has("promote_error") | not' "${LESSONS_DIR}/proposals/${id}.json"
 }
