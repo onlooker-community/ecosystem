@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.88.0...ecosystem-v0.89.0) (2026-12-01)
+
+
+### Features
+
+* **librarian:** retire the justify path and auto-confirm :scissors: ([#641](https://github.com/onlooker-community/ecosystem/issues/641)) ([f473579](https://github.com/onlooker-community/ecosystem/commit/f473579018225266294642e67d669f3805736242))
+
 ## [0.88.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.87.0...ecosystem-v0.88.0) (2026-11-29)
 
 
