@@ -1,0 +1,231 @@
+{
+  "model": "nomic-embed-text",
+  "prefix": "",
+  "floor": 0.65,
+  "same_floor": 0.7,
+  "pairs_listed": 148,
+  "pairs_labeled": 47,
+  "same": 29,
+  "different": 18,
+  "same_by_kind": {
+    "cross": 1,
+    "same": 28
+  },
+  "different_by_kind": {
+    "cross": 1,
+    "same": 17
+  },
+  "sweep": [
+    {
+      "threshold": 0.65,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.66,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.67,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.68,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.69,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.7,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.71,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.72,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.73,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.74,
+      "matched": 47,
+      "same": 29,
+      "different": 18
+    },
+    {
+      "threshold": 0.75,
+      "matched": 41,
+      "same": 28,
+      "different": 13
+    },
+    {
+      "threshold": 0.76,
+      "matched": 34,
+      "same": 26,
+      "different": 8
+    },
+    {
+      "threshold": 0.77,
+      "matched": 27,
+      "same": 24,
+      "different": 3
+    },
+    {
+      "threshold": 0.78,
+      "matched": 24,
+      "same": 23,
+      "different": 1
+    },
+    {
+      "threshold": 0.79,
+      "matched": 19,
+      "same": 18,
+      "different": 1
+    },
+    {
+      "threshold": 0.8,
+      "matched": 14,
+      "same": 14,
+      "different": 0
+    },
+    {
+      "threshold": 0.81,
+      "matched": 13,
+      "same": 13,
+      "different": 0
+    },
+    {
+      "threshold": 0.82,
+      "matched": 12,
+      "same": 12,
+      "different": 0
+    },
+    {
+      "threshold": 0.83,
+      "matched": 11,
+      "same": 11,
+      "different": 0
+    },
+    {
+      "threshold": 0.84,
+      "matched": 9,
+      "same": 9,
+      "different": 0
+    },
+    {
+      "threshold": 0.85,
+      "matched": 7,
+      "same": 7,
+      "different": 0
+    },
+    {
+      "threshold": 0.86,
+      "matched": 6,
+      "same": 6,
+      "different": 0
+    },
+    {
+      "threshold": 0.87,
+      "matched": 5,
+      "same": 5,
+      "different": 0
+    },
+    {
+      "threshold": 0.88,
+      "matched": 5,
+      "same": 5,
+      "different": 0
+    },
+    {
+      "threshold": 0.89,
+      "matched": 5,
+      "same": 5,
+      "different": 0
+    },
+    {
+      "threshold": 0.9,
+      "matched": 3,
+      "same": 3,
+      "different": 0
+    },
+    {
+      "threshold": 0.91,
+      "matched": 3,
+      "same": 3,
+      "different": 0
+    },
+    {
+      "threshold": 0.92,
+      "matched": 3,
+      "same": 3,
+      "different": 0
+    },
+    {
+      "threshold": 0.93,
+      "matched": 3,
+      "same": 3,
+      "different": 0
+    },
+    {
+      "threshold": 0.94,
+      "matched": 1,
+      "same": 1,
+      "different": 0
+    },
+    {
+      "threshold": 0.95,
+      "matched": 1,
+      "same": 1,
+      "different": 0
+    },
+    {
+      "threshold": 0.96,
+      "matched": 0,
+      "same": 0,
+      "different": 0
+    },
+    {
+      "threshold": 0.97,
+      "matched": 0,
+      "same": 0,
+      "different": 0
+    },
+    {
+      "threshold": 0.98,
+      "matched": 0,
+      "same": 0,
+      "different": 0
+    },
+    {
+      "threshold": 0.99,
+      "matched": 0,
+      "same": 0,
+      "different": 0
+    }
+  ],
+  "threshold": 0.8
+}
