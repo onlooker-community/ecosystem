@@ -1,0 +1,4 @@
+# These hold private claim text and must never be committed.
+to-label.jsonl
+vectors.jsonl
+*.tmp
