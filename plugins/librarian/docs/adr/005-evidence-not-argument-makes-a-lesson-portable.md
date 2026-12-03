@@ -100,8 +100,8 @@ still reads `confirmed` on disk.
 - From step 5 to step 6 nothing unattended confirms a lesson, so `lesson_auto` has nothing to
   jury until recurrence feeds it. Step 5 also removed the plain auto-confirm of fully resolved
   candidates, which D9 did not name, because it let a model confirm a lesson with no recurrence.
-- ONL-198's review of `lesson_auto` changes subject. It was to measure the justify path; with
-  that path retired, it becomes a review of recurrence-fed unattended verdicts.
+- ONL-198 reviewed the retired path as of 0.33.0 and turned `lesson_auto` off (see ADR-004's
+  Review section). Recurrence-fed unattended verdicts get their own review once step 6 ships.
 
 ## Rollout
 

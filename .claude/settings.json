@@ -32,7 +32,7 @@
   },
   "librarian": {
     "lesson_auto": {
-      "enabled": true
+      "enabled": false
     }
   },
   "inspector": {
