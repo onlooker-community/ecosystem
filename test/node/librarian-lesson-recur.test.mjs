@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import {
   cosine,
   crossProjectPairs,
+  labelingPairs,
   pickThreshold,
   sweep,
 } from '../../plugins/librarian/scripts/lib/librarian-lesson-recur.mjs';
@@ -68,4 +69,46 @@ test('pickThreshold is null when no threshold separates the labels', () => {
     { threshold: 0.9, matched: 0, same: 0, different: 0 },
   ];
   assert.equal(pickThreshold(rows), null);
+});
+
+// Five candidates in three projects. Similarities, by pair:
+//   A1-A2 same 0.6   A1-A3 same 0.8   A2-A3 same 0.96
+//   A1-B1 cross 1    A2-B1 cross 0.6  A3-B1 cross 0.8
+//   A1-C1 cross 0.6  A2-C1 cross 1    A3-C1 cross 0.96   B1-C1 cross 0.6
+const labelItems = [
+  { id: 'A1', key: 'A', vector: [1, 0] },
+  { id: 'A2', key: 'A', vector: [0.6, 0.8] },
+  { id: 'A3', key: 'A', vector: [0.8, 0.6] },
+  { id: 'B1', key: 'B', vector: [1, 0] },
+  { id: 'C1', key: 'C', vector: [0.6, 0.8] },
+];
+
+test('labelingPairs keeps same-project pairs only at or above sameFloor', () => {
+  const pairs = labelingPairs(labelItems, 0.65, 0.7).filter((p) => p.kind === 'same');
+  assert.deepEqual(pairs.map((p) => [p.a, p.b].sort().join('-')).sort(), ['A1-A3', 'A2-A3']);
+});
+
+test('labelingPairs keeps cross-project pairs only at or above crossFloor', () => {
+  const pairs = labelingPairs(labelItems, 0.65, 0.7).filter((p) => p.kind === 'cross');
+  assert.deepEqual(pairs.map((p) => [p.a, p.b].sort().join('-')).sort(), ['A2-C1', 'A1-B1', 'A3-B1', 'A3-C1'].sort());
+  assert.ok(pairs.every((p) => p.a_key !== p.b_key));
+});
+
+test('labelingPairs tags kind, lists each unordered pair once, most similar first', () => {
+  const pairs = labelingPairs(labelItems, 0.65, 0.7);
+  assert.equal(pairs.length, 6);
+  const ids = pairs.map((p) => [p.a, p.b].sort().join('-'));
+  assert.equal(new Set(ids).size, ids.length);
+  for (let i = 1; i < pairs.length; i++) {
+    assert.ok(pairs[i - 1].similarity >= pairs[i].similarity);
+  }
+  for (const p of pairs) {
+    assert.equal(p.kind, p.a_key === p.b_key ? 'same' : 'cross');
+  }
+});
+
+test('crossProjectPairs output has no kind key', () => {
+  const pairs = crossProjectPairs(labelItems, 0.65);
+  assert.ok(pairs.every((p) => !('kind' in p)));
+  assert.ok(pairs.every((p) => p.a_key !== p.b_key));
 });

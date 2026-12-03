@@ -22,22 +22,39 @@ export function cosine(a, b) {
   return dot / Math.sqrt(na * nb);
 }
 
-// Every unordered pair from different projects at or above floor, most
-// similar first. Same-project pairs are skipped: a claim repeated inside one
-// project says nothing about whether it travels.
-export function crossProjectPairs(items, floor) {
+// The one pair loop behind both exports. floorFor(kind) gives the floor for a
+// "cross" (different project) or "same" (same project) pair, or undefined to
+// skip that kind. Each unordered pair is visited once, most similar first.
+function scanPairs(items, floorFor) {
   const pairs = [];
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const x = items[i];
       const y = items[j];
-      if (x.key === y.key) continue;
+      const kind = x.key === y.key ? 'same' : 'cross';
+      const floor = floorFor(kind);
+      if (floor === undefined) continue;
       const similarity = cosine(x.vector, y.vector);
       if (similarity === null || similarity < floor) continue;
-      pairs.push({ a: x.id, b: y.id, a_key: x.key, b_key: y.key, similarity });
+      pairs.push({ a: x.id, b: y.id, a_key: x.key, b_key: y.key, similarity, kind });
     }
   }
   return pairs.sort((p, q) => q.similarity - p.similarity);
+}
+
+// Every unordered pair from different projects at or above floor, most
+// similar first. Same-project pairs are skipped: a claim repeated inside one
+// project says nothing about whether it travels.
+export function crossProjectPairs(items, floor) {
+  return scanPairs(items, (kind) => (kind === 'cross' ? floor : undefined)).map(({ kind, ...pair }) => pair);
+}
+
+// The pairs a person labels: cross-project pairs at or above crossFloor, plus
+// same-project pairs at or above sameFloor. A same-project pair is not evidence
+// of recurrence, but the same-project band fills in where the threshold lands.
+// Each row carries its kind.
+export function labelingPairs(items, crossFloor, sameFloor) {
+  return scanPairs(items, (kind) => (kind === 'cross' ? crossFloor : sameFloor));
 }
 
 // How many labeled pairs each threshold would call a match, split by label.
