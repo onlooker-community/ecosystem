@@ -4,7 +4,7 @@
 // measurement in docs/measurements/2026-12-02-recur-threshold/, never a guess.
 
 // Cosine similarity, or null when the two cannot be compared: different
-// lengths, empty, or a zero vector. Vectors from different embedding models
+// lengths, empty, a zero vector, or a non-finite element (NaN, Infinity). Vectors from different embedding models
 // also cannot be compared, but that is the caller's check, since a vector
 // carries no model of its own.
 export function cosine(a, b) {
@@ -19,7 +19,8 @@ export function cosine(a, b) {
     nb += b[i] * b[i];
   }
   if (na === 0 || nb === 0) return null;
-  return dot / Math.sqrt(na * nb);
+  const s = dot / Math.sqrt(na * nb);
+  return Number.isFinite(s) ? s : null;
 }
 
 // The one pair loop behind both exports. floorFor(kind) gives the floor for a
@@ -73,7 +74,8 @@ export function sweep(labeled, thresholds) {
 // The spec's rule: the lowest threshold with no false match among the labeled
 // pairs. A threshold that matches nothing at all is no threshold, so at least
 // one true match is required too. Null means the embedder cannot separate the
-// two, and recurrence is not viable with it.
+// two, and recurrence is not viable with it. `rows` must be in ascending
+// threshold order: find() returns the first, so the lowest, passing row.
 export function pickThreshold(rows) {
   const ok = rows.find((r) => r.different === 0 && r.same > 0);
   return ok ? ok.threshold : null;

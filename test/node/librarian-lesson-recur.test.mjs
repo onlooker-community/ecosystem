@@ -16,6 +16,11 @@ test('cosine of identical vectors is 1 and of orthogonal ones is 0', () => {
   assert.equal(cosine([1, 0], [0, 1]), 0);
 });
 
+test('cosine returns null for a non-finite element', () => {
+  assert.equal(cosine([NaN, 1], [1, 1]), null);
+  assert.equal(cosine([Infinity, 1], [1, 1]), null);
+});
+
 test('cosine refuses vectors it cannot compare', () => {
   assert.equal(cosine([1, 2], [1, 2, 3]), null);
   assert.equal(cosine([], []), null);
