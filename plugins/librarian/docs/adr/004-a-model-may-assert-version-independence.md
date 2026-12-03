@@ -208,11 +208,41 @@ The controls are working only if all four hold at the review point. If any one f
 
 ### Where it is enabled
 
-| project | enabled | review no earlier than | reached on |
-| --- | --- | --- | --- |
-| `onlooker-community/ecosystem` | 2026-10-25, in `.claude/settings.json` | 2026-11-24 (ONL-198) | not yet |
+| project | enabled | review no earlier than | reached on | outcome |
+| --- | --- | --- | --- | --- |
+| `onlooker-community/ecosystem` | 2026-10-25, in `.claude/settings.json` | 2026-11-24 (ONL-198) | 2026-12-02, at 18 verdicts | turned off: criteria 3 and 4 fail |
 
 Enabled with ONL-194 and ONL-195 merged, as criterion 1 requires. Going in, every juried
 model-asserted candidate across both baselines (3 of 3) failed on `grounding`, so criterion 2 is
 the one most likely to fail. That pattern was known at the time it was enabled, so it is not a
 finding of the review.
+
+### Review (ONL-198, 2026-12-02)
+
+Reviewed against librarian 0.33.0, the last release with the model-asserted path. ADR-005
+retired that path in 0.34.0, so this records how the path did, not whether to keep it. Counts
+are unattended runs only: `librarian.lesson.judged` events with `asserted_by: "model"` since
+2026-10-25, leaving out the attended `session_id: cli` runs.
+
+1. **The jury returns verdicts: just short.** 17 of 18 dispatches produced a verdict (94%), one
+   short of the 95% floor. One more verdict at 20 dispatches would reach it exactly.
+2. **The rubric filters rather than walls: pass.** 4 of the 17 judged passed (24%), inside the
+   10-60% band. Human-asserted candidates juried in the same period passed 10 of 11, so the
+   `-auto` rubric was harder in practice.
+3. **The veto window is not catching much: fail.** All 4 unattended approvals were vetoed by
+   hand. Counting the attended run of 2026-10-26, 6 of the 7 model-asserted approvals were
+   vetoed, and one shipped. The ceiling is 25%.
+4. **An approved lesson is worth what it costs: fail.** No lesson from the unattended path
+   shipped, so its cost per shipped lesson has no bound, whatever each run spends. The harness
+   was not re-run: it calls `librarian_lesson_confirm`, which 0.34.0 removed, and no per-run
+   figure could change the result.
+
+The review ran at 18 verdicts, short of the 20 this section asks for, because criterion 3
+could not recover. Two more verdicts would leave at least 4 of 6 holds vetoed. The 18 include
+model-asserted lessons that sessions still running 0.33.0 confirmed on 2026-12-02, after
+0.34.0 was released.
+
+`lesson_auto.enabled` is now `false` in `.claude/settings.json`. That also stops the
+unattended jury that recurrence (ADR-005 rollout step 6) will feed, since both run through
+`librarian_lesson_auto_stage`. Turning it back on for recurrence is a separate decision, made
+when recurrence ships and reviewed against its own measurement.
