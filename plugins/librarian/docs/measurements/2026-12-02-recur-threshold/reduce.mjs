@@ -5,7 +5,7 @@
 // came from.
 //
 // Usage: node reduce.mjs [to_label_path]
-// Env: MODEL, PREFIX, FLOOR, SAME_FLOOR: recorded in results.json; pass what
+// Env: OLLAMA_MODEL, PREFIX, FLOOR, SAME_FLOOR: recorded in results.json; pass what
 // run.mjs used. FLOOR is the cross-project floor, SAME_FLOOR the same-project one.
 import { readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -35,7 +35,7 @@ const count = (kind, label) => labeled.filter((r) => r.kind === kind && r.label 
 
 writeFileSync(path.join(here, 'labels.jsonl'), labeled.map((r) => JSON.stringify(r)).join('\n') + '\n');
 const results = {
-  model: process.env.MODEL ?? 'nomic-embed-text',
+  model: process.env.OLLAMA_MODEL ?? 'nomic-embed-text',
   prefix: process.env.PREFIX ?? '',
   floor,
   same_floor: sameFloor,

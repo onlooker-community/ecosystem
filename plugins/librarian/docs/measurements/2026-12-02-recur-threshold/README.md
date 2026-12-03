@@ -24,12 +24,12 @@ project keys, similarities, kinds and labels only.
 | pairs left unlabeled | 101 |
 | labels | Meagan's, by hand, with `label.mjs` |
 
-Reproduce:
+Reproduce, from this directory:
 
 ```bash
-FLOOR=0.65 SAME_FLOOR=0.70 MODEL=nomic-embed-text PREFIX= node run.mjs
+FLOOR=0.65 SAME_FLOOR=0.70 OLLAMA_MODEL=nomic-embed-text PREFIX= node run.mjs
 node label.mjs
-FLOOR=0.65 SAME_FLOOR=0.70 MODEL=nomic-embed-text PREFIX= node reduce.mjs <to-label.jsonl>
+FLOOR=0.65 SAME_FLOOR=0.70 OLLAMA_MODEL=nomic-embed-text PREFIX= node reduce.mjs <to-label.jsonl>
 ```
 
 `run.mjs` and `label.mjs` work on `to-label.jsonl`, which holds the claims and
@@ -114,12 +114,21 @@ row down, 0.79, is the first to take a false match.
 
 ## What it means for PR B
 
-PR B ships with `lesson_recur.threshold` set to `0.80`, from `results.json`.
+If PR B is built, it ships with `lesson_recur.threshold` set to `0.80`, from
+`results.json`.
 
-Expected inflow: **1** cross-project labeled `same` pair sits at or above 0.80.
-The other 13 pairs at or above it are same-project. This is the whole store's
-recurrence over its history, 235 candidates across about 2.5 months, not a
-rate per week. The ONL-198 review can weigh the inflow against that.
+Expected inflow: under PR B's design (task B6), `lessons embed` only embeds and
+never matches. Recurrence runs only at transform, for new candidates. So the
+one historical cross-project match, a `same` pair at 0.8586, would not be
+confirmed: both its candidates already exist. The other 13 pairs at or above
+0.80 are same-project. The forward expectation is about 1 cross-project match
+per 2.5 months of new candidates, possibly 0. That figure comes from a store of
+235 candidates over about 2.5 months, not a rate per week. The ONL-198 review
+can weigh the inflow against that.
+
+The cross-project margin is wider than the pick. The only labeled cross pairs
+are one `same` at 0.8586 and one `different` at 0.7517, so a cross-only cutoff
+lies somewhere in 0.7517-0.8586 and is not measured any finer.
 
 Two things about how firmly 0.80 holds:
 
@@ -127,7 +136,8 @@ Two things about how firmly 0.80 holds:
   conservative, because the threshold lands higher than a looser cutoff would.
 - One mislabel on that pair would move the threshold. It is the only
   `different` at or above 0.78, so if it were really `same` the pick would fall
-  to 0.78. The 0.77 row holds three, so it would stop there.
+  to 0.78. The 0.77 row would still hold two `different` (0.7739 and 0.7722),
+  so it would stop there.
 
 The owner decides whether to build PR B.
 
@@ -142,6 +152,10 @@ The owner decides whether to build PR B.
 - The label set mixes the two kinds, and the threshold is picked over both. The
   cross-project evidence is thin: 2 labeled pairs, 1 `same` and 1 `different`.
   The 0.80 cutoff is mostly a same-project result.
+- All 47 labeled pairs come from two project keys: 36 inside `ee2c...`, 9
+  inside `6a76...` and 2 across them. The pairs also overlap: 54 distinct
+  candidates make up the 94 pair slots, and one candidate appears in 7 pairs.
+  There is less independent evidence than the pair count suggests.
 - One labeler, one pass. There is no second opinion on any pair.
 - The store is one person's projects, 235 candidates over about 2.5 months.
 - Similarities are rounded to four places by `run.mjs`.
