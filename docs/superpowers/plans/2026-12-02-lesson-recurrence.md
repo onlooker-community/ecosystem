@@ -346,7 +346,28 @@ Expected: a JSON summary with `candidates` ≥ 235 (on 2026-12-02 the store held
 
 - [ ] **Step 3: Commit** `run.mjs` with `/git-workflow:commit`. Never commit `to-label.jsonl` or `vectors.jsonl`.
 
+### Task A2b: Amendment after the first run (2026-12-02)
+
+The first run found the cross-project tail too thin to set a threshold on. Of 15,783 cross-project pairs, 6 reach 0.70, 2 reach 0.75, and the max is 0.859. 62 reach 0.65. Same-project pairs run higher: 86 reach 0.70 and 13 reach 0.80. **Decision (Meagan):** label cross-project pairs at or above 0.65, **plus** same-project pairs at or above 0.70. A same-project pair is not evidence of recurrence. But what counts as "the same lesson" doesn't depend on which project a claim came from, and those pairs fill the 0.70–0.85 band where the threshold will land.
+
+**Files:**
+- Modify: `plugins/librarian/scripts/lib/librarian-lesson-recur.mjs`
+- Modify: `test/node/librarian-lesson-recur.test.mjs`
+- Modify: `plugins/librarian/docs/measurements/2026-12-02-recur-threshold/run.mjs`
+
+**Interfaces:**
+- Produces: `labelingPairs(items: {id, key, vector}[], crossFloor: number, sameFloor: number): {a, b, a_key, b_key, similarity, kind: "cross"|"same"}[]`, sorted by descending similarity, each unordered pair once. `crossProjectPairs(items, floor)` keeps its exact contract and output (no `kind` key). Both are built on one shared internal pair loop, not two copies of it.
+- `to-label.jsonl` rows gain `kind`. run.mjs reads `SAME_FLOOR` (default `0.70`) next to `FLOOR`, whose default becomes `0.65`. The summary reports `pairs_to_label` plus `cross_pairs` and `same_pairs`.
+
+Requirements:
+- [ ] Tests first for `labelingPairs`. It includes a same-project pair only at or above `sameFloor`, a cross-project pair only at or above `crossFloor`, and tags each pair's `kind`. Order is descending. The existing `crossProjectPairs` tests pass unchanged.
+- [ ] run.mjs uses `labelingPairs(candidates, floor, sameFloor)`.
+- [ ] **Privacy hardening:** a proposal file or cache line that fails `JSON.parse` must not echo its contents. Catch the error, write only the file path (or `vectors.jsonl line N`) to stderr, and skip it.
+- [ ] Rerun with `OUT_DIR` set to the same scratchpad path. Only the vectors that aren't cached yet get embedded, which should be none. Report the summary.
+
 ### Task A3: Label the pairs (Meagan, not an agent)
+
+The labeler shows each pair's `kind` (`cross` or `same`) beside its similarity (A2b).
 
 **Files:**
 - Create: `plugins/librarian/docs/measurements/2026-12-02-recur-threshold/label.mjs`
