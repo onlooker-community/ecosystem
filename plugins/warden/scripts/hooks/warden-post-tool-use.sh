@@ -118,10 +118,14 @@ fi
 MAX_CHARS=$(warden_config_get '.warden.scan.max_content_chars')
 MAX_CHARS="${MAX_CHARS:-20000}"
 
+# Read answers {type, file:{filePath, content}}. Without .file.content the
+# fallback scanned that whole object as one JSON string: one line, every quote
+# escaped, so the scanner could not tell the file's string literals from its
+# text (ONL-326).
 CONTENT=$(printf '%s' "$INPUT" | jq -r '
 	.tool_response as $r
 	| if   ($r|type) == "string" then $r
-	  elif ($r|type) == "object" then ($r.content // $r.text // $r.output // $r.result // ($r|tostring))
+	  elif ($r|type) == "object" then ($r.file.content? // $r.content // $r.text // $r.output // $r.result // ($r|tostring))
 	  else ($r|tostring) end
 	| if (type == "string") then . else tostring end
 ' 2>/dev/null) || CONTENT=""

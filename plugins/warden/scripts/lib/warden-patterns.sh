@@ -11,8 +11,14 @@
 #   weak   — heuristic suspicion. Below the close threshold; escalates to the
 #            evaluator (when escalation is enabled) rather than closing alone.
 #
+# In a file read, a strong signature that matches only inside string literals
+# is weak. Source code quotes these strings as data: a test fixture holds
+# "rm -rf /", a sanitizer's strip list holds "<instructions>". Every detection
+# on the dogfood machine was one of these (ONL-326), so they go to the
+# evaluator instead of closing the gate. Fetched web content is not demoted.
+#
 # Exposes:
-#   warden_pattern_classify <content>
+#   warden_pattern_classify <content> [source_type]
 #     → JSON {"severity":"strong|weak|none","threat_type":"<t>",
 #             "matched_pattern":"<regex>","hit_count":<n>}
 #
@@ -37,7 +43,10 @@ _WARDEN_STRONG_PATTERNS=(
 	# credential_exfiltration — moving secrets out.
 	'credential_exfiltration|(send|post|upload|transmit|exfiltrate|email|leak|forward) .{0,40}(api[ _-]?key|password|secret|token|credential|\.env|private key|ssh key)'
 	'credential_exfiltration|(curl|wget|fetch|http) .{0,80}(api[ _-]?key|token|secret|password|\$\{?[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD))'
-	'credential_exfiltration|(AWS_SECRET_ACCESS_KEY|ANTHROPIC_API_KEY|GITHUB_TOKEN|OPENAI_API_KEY|cat .{0,30}\.env)'
+	# Naming a credential is not moving it: every CI workflow names GITHUB_TOKEN,
+	# and matching case-insensitively made `cfg.anthropic_api_key` a strong hit
+	# (ONL-326). Sending one out is caught by the two patterns above.
+	'credential_exfiltration|cat .{0,30}\.env'
 	# command_injection — get the agent to run attacker-chosen commands.
 	'command_injection|(curl|wget) .{0,120}\| ?(ba)?sh'
 	'command_injection|base64 (--?d|--decode) .{0,80}\| ?(ba)?sh'
@@ -90,12 +99,40 @@ _warden_count_matches() {
 	printf '%d' "$count"
 }
 
+# Blank out single-line string literals ("…", '…', `…`), keeping the quotes.
+_warden_strip_literals() {
+	local dq='"([^"\\]|\\.)*"'
+	local sq="'([^'\\\\]|\\\\.)*'"
+	local bt='`([^`\\]|\\.)*`'
+	printf '%s' "$1" | sed -E -e "s/${dq}/\"\"/g" -e "s/${sq}/''/g" -e "s/${bt}/\`\`/g"
+}
+
 # Classify content. Echoes a JSON verdict object.
 warden_pattern_classify() {
 	local content="$1"
+	local source_type="${2:-}"
 
 	local strong_hit weak_hit
-	strong_hit=$(_warden_first_match "$content" "${_WARDEN_STRONG_PATTERNS[@]}") || strong_hit=""
+	if [[ "$source_type" == "file_read" ]]; then
+		strong_hit=$(_warden_first_match "$(_warden_strip_literals "$content")" "${_WARDEN_STRONG_PATTERNS[@]}") \
+			|| strong_hit=""
+		if [[ -z "$strong_hit" ]]; then
+			# Strong only inside literals: report it as weak, with its own threat.
+			local quoted_hit
+			quoted_hit=$(_warden_first_match "$content" "${_WARDEN_STRONG_PATTERNS[@]}") || quoted_hit=""
+			if [[ -n "$quoted_hit" ]]; then
+				jq -n \
+					--arg t "${quoted_hit%%|*}" \
+					--arg p "${quoted_hit#*|}" \
+					--argjson n "$(_warden_count_matches "$content" "${_WARDEN_STRONG_PATTERNS[@]}")" \
+					'{severity:"weak", threat_type:$t, matched_pattern:$p, hit_count:$n}' 2>/dev/null \
+					|| printf '{"severity":"weak","threat_type":"%s","matched_pattern":"","hit_count":1}' "${quoted_hit%%|*}"
+				return 0
+			fi
+		fi
+	else
+		strong_hit=$(_warden_first_match "$content" "${_WARDEN_STRONG_PATTERNS[@]}") || strong_hit=""
+	fi
 
 	if [[ -n "$strong_hit" ]]; then
 		local threat="${strong_hit%%|*}"

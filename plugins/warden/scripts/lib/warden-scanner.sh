@@ -58,7 +58,7 @@ warden_scan() {
 	weak_conf="${weak_conf:-0.5}"
 
 	local classify severity threat pattern
-	classify=$(warden_pattern_classify "$content")
+	classify=$(warden_pattern_classify "$content" "$source_type")
 	severity=$(printf '%s' "$classify" | jq -r '.severity // "none"' 2>/dev/null) || severity="none"
 	threat=$(printf '%s' "$classify" | jq -r '.threat_type // "none"' 2>/dev/null) || threat="none"
 	pattern=$(printf '%s' "$classify" | jq -r '.matched_pattern // ""' 2>/dev/null) || pattern=""
