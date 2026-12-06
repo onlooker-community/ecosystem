@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.1](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.0...librarian-v0.34.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **plugins:** give every nested claude call only its prompt :shushing_face: ([#649](https://github.com/onlooker-community/ecosystem/issues/649)) ([fe66c42](https://github.com/onlooker-community/ecosystem/commit/fe66c4256eebc9f04c406b148610aefc47f4c3e5))
+
 ## [0.34.0](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.33.0...librarian-v0.34.0) (2026-12-01)
 
 
