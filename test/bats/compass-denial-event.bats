@@ -147,3 +147,71 @@ _last_event() {
 	printf '%s' "$ev" | jq -e '.payload.confidence == 0.2' >/dev/null || return 1
 	printf '%s' "$ev" | jq -e '.payload.stddev == 0.05' >/dev/null
 }
+
+# --- ONL-310: the real evaluator behind the gate ------------------------------
+#
+# The tests above stub compass_evaluate. These run the real one against a
+# `claude` stub, because the evaluator itself turned "too few samples" into a
+# pass under error_policy open, and a stubbed evaluator cannot show that.
+
+# _stub_claude <body>: put a `claude` on PATH that runs <body> after reading
+# the prompt.
+_stub_claude() {
+	local bin="${BATS_TEST_TMPDIR}/bin"
+	mkdir -p "$bin"
+	printf '#!/usr/bin/env bash\ncat >/dev/null\n%s\n' "$1" > "${bin}/claude"
+	chmod +x "${bin}/claude"
+	PATH="${bin}:${PATH}"
+}
+
+# _settings <json>: user-level compass settings, then reload.
+_settings() {
+	mkdir -p "$CLAUDE_HOME"
+	printf '%s\n' "$1" > "${CLAUDE_HOME}/settings.json"
+	compass_config_load ""
+}
+
+@test "an evaluator error that error_policy open allows is errored, never passed" {
+	_seed_state 0
+	_settings '{"compass":{"error_policy":"open"}}'
+	_stub_claude 'echo "I cannot evaluate this."'
+
+	run compass_run_gate "Write" "/tmp/denial-e.txt" "write" \
+		"$LONG_CONTEXT" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+	[ -z "$output" ] || return 1
+
+	[[ -z "$(_last_event compass.check.passed)" ]] || return 1
+	_last_event compass.check.errored | jq -e '.payload.blocked == false' >/dev/null
+}
+
+@test "a sample that outlives its time limit counts as an error, and closed blocks" {
+	_seed_state 0
+	_settings '{"compass":{"error_policy":"closed","evaluator":{"sample_timeout_seconds":1}}}'
+	_stub_claude 'sleep 5; echo "{\"score\": 0.9, \"primary_concern\": \"none\", \"one_line_rationale\": \"late\"}"'
+
+	SECONDS=0
+	run compass_run_gate "Write" "/tmp/denial-f.txt" "write" \
+		"$LONG_CONTEXT" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+	# The samples run in parallel, so the whole check is bounded by one limit.
+	(( SECONDS < 4 )) || { echo "check took ${SECONDS}s"; return 1; }
+
+	printf '%s' "$output" | jq -e \
+		'.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || return 1
+	_last_event compass.check.errored | jq -e '.payload.blocked == true' >/dev/null
+}
+
+@test "a sample that outlives its time limit under error_policy open is errored, not blocked" {
+	_seed_state 0
+	_settings '{"compass":{"error_policy":"open","evaluator":{"sample_timeout_seconds":1}}}'
+	_stub_claude 'sleep 5; echo "{\"score\": 0.9, \"primary_concern\": \"none\", \"one_line_rationale\": \"late\"}"'
+
+	run compass_run_gate "Write" "/tmp/denial-g.txt" "write" \
+		"$LONG_CONTEXT" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+	[ -z "$output" ] || return 1
+
+	[[ -z "$(_last_event compass.check.passed)" ]] || return 1
+	_last_event compass.check.errored | jq -e '.payload.blocked == false' >/dev/null
+}

@@ -85,6 +85,13 @@ _compass_strip_fences() {
 	printf '%s' "$1" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//'
 }
 
+# The first JSON object in a reply: from the first line with "{" to the next
+# line ending in "}". Haiku often follows the object with a paragraph
+# explaining its score, which made the whole reply invalid JSON (ONL-310).
+_compass_first_object() {
+	printf '%s\n' "$1" | sed -n '/{/,/}[[:space:]]*$/{p;/}[[:space:]]*$/q;}'
+}
+
 # Run a single evaluator call via `claude -p`. Writes JSON to $output_file.
 # $1 — prompt text
 # $2 — model
@@ -105,16 +112,28 @@ _compass_run_single_eval() {
 	prompt_file=$(mktemp -t compass-prompt.XXXXXX 2>/dev/null) || prompt_file="/tmp/compass-prompt.$$.${RANDOM}"
 	printf '%s' "$prompt" > "$prompt_file"
 
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+	# The prompt has to be the whole input, and the answer has to come back
+	# inside the time limit (ONL-310). The hook inherits the session's
+	# environment, and a user who exports MAX_THINKING_TOKENS made every sample
+	# think for 600-1,000 tokens: 11-17s against an 8s limit, so for a month no
+	# evaluation completed. The nested session also re-reads that variable from
+	# the user's settings, so turning it off takes both MAX_THINKING_TOKENS=0
+	# and an empty --setting-sources, which also drops both CLAUDE.md files
+	# (librarian's classifier, ONL-253). autoMemoryEnabled keeps out MEMORY.md,
+	# and an empty MCP config skips starting the user's servers. Measured: five
+	# parallel samples in 2.0-3.3s, from 11-17s.
+	local args=(-p --max-turns 1 --setting-sources ''
+		--settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(COMPASS_NESTED=1 timeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 timeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(COMPASS_NESTED=1 gtimeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 gtimeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(COMPASS_NESTED=1 claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	rm -f "$prompt_file" 2>/dev/null || true
@@ -125,7 +144,7 @@ _compass_run_single_eval() {
 	fi
 
 	local clean
-	clean=$(_compass_strip_fences "$response")
+	clean=$(_compass_first_object "$(_compass_strip_fences "$response")")
 
 	# Confirm the model returned a JSON object with a numeric score in range.
 	# This comment already claimed "numeric" while the check only tested
@@ -156,10 +175,18 @@ _compass_build_prompt() {
 		template="$_COMPASS_EVAL_PROMPT_NO_PRIOR"
 	fi
 
+	# A Bash check has no path, and its context excerpt is the command. With
+	# only "path:" and nothing after it in the tool input, the model scored
+	# ordinary commands 0.0 as a write with no target (ONL-310).
+	if [[ "$tool_name" == "Bash" ]]; then
+		template="${template/path: FILE_PATH_PLACEHOLDER/command: COMMAND_PLACEHOLDER}"
+	fi
+
 	template="${template/CONTEXT_EXCERPT_PLACEHOLDER/$context_excerpt}"
 	template="${template/TOOL_NAME_PLACEHOLDER/$tool_name}"
 	template="${template/FILE_PATH_PLACEHOLDER/$file_path}"
 	template="${template/OPERATION_PLACEHOLDER/$operation}"
+	template="${template/COMMAND_PLACEHOLDER/$context_excerpt}"
 
 	printf '%s' "$template"
 }
@@ -315,24 +342,19 @@ compass_evaluate() {
 
 	local valid_count="${#scores[@]}"
 
+	# Too few usable samples is an error whatever the policy. error_policy is
+	# the gate's to apply: answering "pass" here under "open" kept the gate off
+	# its errored branch, so 705 failures were logged as compass.check.passed
+	# with confidence 0 (ONL-310).
 	if [[ "$valid_count" -lt "$min_valid" ]]; then
-		local error_policy
-		error_policy=$(compass_config_get '.compass.error_policy')
-		error_policy="${error_policy:-closed}"
-
-		local decision="error"
-		[[ "$error_policy" == "open" ]] && decision="pass"
-
 		jq -n \
-			--arg decision "$decision" \
 			--argjson valid_count "$valid_count" \
 			--argjson min_valid "$min_valid" \
-			'{decision: $decision, confidence: null, stddev: null,
+			'{decision: "error", confidence: null, stddev: null,
 			  primary_concern: "none", rationale: "insufficient valid samples",
 			  sample_count: $valid_count, min_valid_samples: $min_valid,
 			  error: "insufficient_valid_samples"}' 2>/dev/null \
-			|| printf '{"decision":"%s","error":"insufficient_valid_samples"}' "$decision"
-		[[ "$decision" == "pass" ]] && return 0
+			|| printf '{"decision":"error","error":"insufficient_valid_samples"}'
 		return 2
 	fi
 

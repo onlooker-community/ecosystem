@@ -61,7 +61,14 @@ _is_write_command() {
 	local cmd="$1"
 
 	# Redirect operators: >, >>, 2>, &>, |&
-	if printf '%s' "$cmd" | grep -qE '(^|[[:space:]]|;|\|)(>>?|2>|&>|\|&)' 2>/dev/null; then
+	# Discarding a stream (>/dev/null, 2>/dev/null, &>/dev/null) or merging one
+	# into another (2>&1) writes nothing. Matching them sent read-only calls
+	# like `gh pr list ... 2>/dev/null` to the evaluator (ONL-310).
+	local redirects
+	redirects=$(printf '%s' "$cmd" | sed -E \
+		-e 's#[0-9]*>&[0-9-]+##g' \
+		-e 's#(&|[0-9]*)>>?[[:space:]]*/dev/null([[:space:];|&)]|$)#\2#g' 2>/dev/null) || redirects="$cmd"
+	if printf '%s' "$redirects" | grep -qE '(^|[[:space:]]|;|\|)(>>?|2>|&>|\|&)' 2>/dev/null; then
 		return 0
 	fi
 
