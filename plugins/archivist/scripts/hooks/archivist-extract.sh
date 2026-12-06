@@ -173,7 +173,12 @@ trap 'rm -f "$PROMPT_FILE"; _approve "Archivist extraction errored out, compacti
 # raw text we asked for.
 # ----------------------------------------------------------------------------
 
-CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+# The prompt has to be the whole input (ONL-255). Without these flags the
+# nested session loads both CLAUDE.md files, the project's MEMORY.md and the
+# user's MCP servers, and inherits the user's MAX_THINKING_TOKENS, which made
+# compass's Haiku calls take 11-17s instead of about 3s (ONL-310).
+CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+	--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 [[ -n "$EXTRACTION_MODEL" ]] && CLAUDE_ARGS+=(--model "$EXTRACTION_MODEL")
 
 # 90-second hard ceiling on extraction so a hung LLM call never blocks the
@@ -182,11 +187,11 @@ EXTRACTION_TIMEOUT=90
 
 RESPONSE=""
 if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(timeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(gtimeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 else
-	RESPONSE=$(claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 fi
 
 if [[ -z "$RESPONSE" ]]; then

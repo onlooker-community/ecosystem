@@ -45,8 +45,8 @@ _stub_strict_claude() {
 printf '%s\n' "$@" > "$ARGV_LOG"
 while (( $# )); do
   case "$1" in
-    -p|--print) ;;
-    --max-turns|--model|--settings) shift ;;
+    -p|--print|--strict-mcp-config) ;;
+    --max-turns|--model|--settings|--setting-sources|--mcp-config) shift ;;
     --*)
       printf "error: unknown option '%s'\n" "$1" >&2
       exit 1

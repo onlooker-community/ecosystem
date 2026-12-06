@@ -99,16 +99,19 @@ TIMEOUT_SECS=$(CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" assayer_config_timeout)
 PROMPT_FILE=$(mktemp -t assayer-prompt.XXXXXX 2>/dev/null) || PROMPT_FILE="/tmp/assayer-prompt.$$"
 assayer_build_extraction_prompt "$FINAL_MESSAGE" "$MAX_CLAIMS" >"$PROMPT_FILE"
 
-CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+# The prompt has to be the whole input (ONL-255): no CLAUDE.md, MEMORY.md, MCP
+# servers or inherited thinking budget. See archivist-extract.sh.
+CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+	--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 [[ -n "$EVAL_MODEL" ]] && CLAUDE_ARGS+=(--model "$EVAL_MODEL")
 
 RESPONSE=""
 if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(timeout "$TIMEOUT_SECS" claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(gtimeout "$TIMEOUT_SECS" claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 else
-	RESPONSE=$(claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 claude "${CLAUDE_ARGS[@]}" <"$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 fi
 [[ -z "$RESPONSE" ]] && exit 0
 

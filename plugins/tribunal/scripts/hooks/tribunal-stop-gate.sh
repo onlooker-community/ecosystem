@@ -226,17 +226,22 @@ PROMPT_FILE=$(mktemp -t tribunal-stop-prompt.XXXXXX 2>/dev/null) || PROMPT_FILE=
 	printf '%s\n' '---END TRANSCRIPT TAIL---'
 } > "$PROMPT_FILE"
 
-CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+# The prompt has to be the judge's whole input (ONL-255): no CLAUDE.md,
+# MEMORY.md, MCP servers or inherited thinking budget, so a verdict doesn't
+# depend on whose machine ran it. A user's MAX_THINKING_TOKENS=128000 also
+# puts a single-turn JSON verdict at risk of the 60s limit.
+CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+	--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 [[ -n "$JUDGE_MODEL" ]] && CLAUDE_ARGS+=(--model "$JUDGE_MODEL")
 
 RESPONSE=""
 _JUDGE_RC=0
 if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(timeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(gtimeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 else
-	RESPONSE=$(claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 fi
 
 # Report a judge that never answered instead of swallowing it (ecosystem-449.32).

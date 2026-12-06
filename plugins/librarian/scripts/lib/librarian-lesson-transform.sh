@@ -183,7 +183,11 @@ librarian_lesson_call() {
 	librarian_lesson_build_prompt "$artifact" > "$prompt_file" \
 		|| { rm -f "$prompt_file"; return 0; }
 
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+	# The prompt has to be the transform's whole input, as for the classifier
+	# (ONL-253, ONL-255): no CLAUDE.md, MEMORY.md, MCP servers or inherited
+	# thinking budget.
+	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local timeout_seconds
@@ -193,13 +197,13 @@ librarian_lesson_call() {
 
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(timeout "$timeout_seconds" \
+		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" \
 			claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(gtimeout "$timeout_seconds" \
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" \
 			claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	rm -f "$prompt_file"

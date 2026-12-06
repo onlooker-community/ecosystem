@@ -140,16 +140,19 @@ for f in "${FILES[@]}"; do
 		ATTEMPTED=$((ATTEMPTED + 1))
 		echo_build_judge_prompt "$rel" "$content" > "$PROMPT_FILE"
 
-		args=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+		# The prompt alone (ONL-255), so a measurement doesn't depend on whose
+		# CLAUDE.md, memory or thinking budget the run picked up.
+		args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+			--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 		[[ -n "$EVAL_MODEL" ]] && args+=(--model "$EVAL_MODEL")
 
 		response=""
 		if command -v timeout >/dev/null 2>&1; then
-			response=$(timeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+			response=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 		elif command -v gtimeout >/dev/null 2>&1; then
-			response=$(gtimeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+			response=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 		else
-			response=$(claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+			response=$(MAX_THINKING_TOKENS=0 claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 		fi
 
 		clean=$(printf '%s' "$response" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//')

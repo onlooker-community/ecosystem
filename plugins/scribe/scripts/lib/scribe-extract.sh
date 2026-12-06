@@ -133,7 +133,11 @@ scribe_extract_intent() {
 	# wrote 13,201 capture files and produced not one distilled artifact. See
 	# ecosystem-449.54. The CLI exposes no output-token cap, so $max_tokens is
 	# accepted for signature stability and deliberately not forwarded.
-	local claude_args=(-p --max-turns 1 --model "$model" --settings '{"disableAllHooks":true}')
+	#
+	# The prompt has to be the whole input (ONL-255): no CLAUDE.md, MEMORY.md,
+	# MCP servers or inherited thinking budget.
+	local claude_args=(-p --max-turns 1 --model "$model" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 
 	# Keep the CLI's stderr. Discarding it is what made the flag bug survive:
 	# a hard failure and a quiet no-op looked identical from the outside.
@@ -142,11 +146,11 @@ scribe_extract_intent() {
 
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(timeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(gtimeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
 	else
-		response=$(claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
+		response=$(MAX_THINKING_TOKENS=0 claude "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
 	fi
 
 	if [[ -z "$response" ]]; then
