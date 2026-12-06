@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.11](https://github.com/onlooker-community/ecosystem/compare/archivist-v0.10.10...archivist-v0.10.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* **plugins:** give every nested claude call only its prompt :shushing_face: ([#649](https://github.com/onlooker-community/ecosystem/issues/649)) ([fe66c42](https://github.com/onlooker-community/ecosystem/commit/fe66c4256eebc9f04c406b148610aefc47f4c3e5))
+
 ## [0.10.10](https://github.com/onlooker-community/ecosystem/compare/archivist-v0.10.9...archivist-v0.10.10) (2026-11-22)
 
 

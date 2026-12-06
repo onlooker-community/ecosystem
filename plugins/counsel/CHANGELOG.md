@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.9](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.8...counsel-v0.13.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* **plugins:** give every nested claude call only its prompt :shushing_face: ([#649](https://github.com/onlooker-community/ecosystem/issues/649)) ([fe66c42](https://github.com/onlooker-community/ecosystem/commit/fe66c4256eebc9f04c406b148610aefc47f4c3e5))
+
 ## [0.13.8](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.7...counsel-v0.13.8) (2026-11-22)
 
 

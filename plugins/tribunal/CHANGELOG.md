@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.11.0...tribunal-v1.11.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **plugins:** give every nested claude call only its prompt :shushing_face: ([#649](https://github.com/onlooker-community/ecosystem/issues/649)) ([fe66c42](https://github.com/onlooker-community/ecosystem/commit/fe66c4256eebc9f04c406b148610aefc47f4c3e5))
+
 ## [1.11.0](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.10.2...tribunal-v1.11.0) (2026-11-24)
 
 
