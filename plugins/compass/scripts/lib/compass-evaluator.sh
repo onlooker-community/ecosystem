@@ -122,9 +122,8 @@ _compass_run_single_eval() {
 	# (librarian's classifier, ONL-253). autoMemoryEnabled keeps out MEMORY.md,
 	# and an empty MCP config skips starting the user's servers. Measured: five
 	# parallel samples in 2.0-3.3s, from 11-17s.
-	local args=(-p --max-turns 1 --setting-sources ''
-		--settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--strict-mcp-config --mcp-config '{"mcpServers":{}}')
+	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local response=""
