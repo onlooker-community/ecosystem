@@ -17,7 +17,8 @@ Detection and enforcement are split across two hook surfaces, mediated only by t
 | `PostToolUse` (`WebFetch`, `Read`) | Extracts ingested content from `tool_response`, applies the source and skip-glob filters and length cap, and runs the hybrid scanner. A strong pattern hit closes the gate immediately; a weak hit escalates to the evaluator. On a positive verdict it closes the session-scoped gate and emits `warden.threat.detected`. PostToolUse cannot block the read — and deliberately does not, because reading is how the threat is discovered. |
 | `PreToolUse` (`Write`, `Edit`, `MultiEdit`, `Bash`) | Pure lock check: if the gate is closed it returns `{"decision":"block", …}` and emits `warden.gate.blocked`; otherwise it allows silently. No model call, no command parsing. |
 | `SessionStart` | Initializes Warden for the session. A new session always starts with the gate open, even if a prior session saw a threat. |
-| `/warden` skill | The user-facing control surface — reports gate status and is the only sanctioned way to clear a closed gate. |
+| `UserPromptSubmit` | When the user's whole prompt is `/warden clear` or `/warden status`, runs it for this session and hands the output to the `/warden` skill. The only way a closed gate reopens: it fires for prompts the user sends, never for a tool call the model makes. |
+| `/warden` skill | The user-facing control surface — reports what the UserPromptSubmit hook did, and reads gate status. It never clears the gate itself. |
 
 ### Hybrid detection
 
@@ -108,7 +109,7 @@ The gate is a single session-scoped lock with two states:
 - **Open** (default — file absent, or `{"state":"open"}`) — `Write`, `Edit`, `MultiEdit`, and `Bash` are allowed.
 - **Closed** (`{"state":"closed", …}`) — those operations are blocked at `PreToolUse`.
 
-The detection hook **closes** the gate on a positive scan. Once closed, it can be **cleared only by the user** via the `/warden` skill (`clear_policy: user_override_only`) — Warden does not auto-clear in this release. The gate is session-scoped: a brand-new session starts open even if a prior session saw a threat, because the untrusted content lives in a specific session's context.
+The detection hook **closes** the gate on a positive scan. Once closed, it can be **cleared only by the user**, by sending `/warden clear` (`clear_policy: user_override_only`) — Warden does not auto-clear in this release. The gate is session-scoped: a brand-new session starts open even if a prior session saw a threat, because the untrusted content lives in a specific session's context.
 
 Clearing the gate re-enables write-class tools but does not remove the flagged content from the conversation — it is still in context. The skill reminds the user of this.
 
@@ -158,7 +159,7 @@ Warden emits the canonical `warden.*` event surface from [`@onlooker-community/s
 - `/warden` or `/warden status` — prints whether the gate is OPEN or CLOSED. When closed, prints the recorded threat: `threat_type`, `source_type`, source URL/path, confidence, detection method, matched pattern, and the flagged snippet (when storage is enabled).
 - `/warden clear` (also `reopen`, `override`, `unblock`) — verifies the gate is closed, removes the lock, re-enables `Write`/`Edit`/`MultiEdit`/`Bash`, and emits `warden.threat.cleared` with `cleared_by: user_override`.
 
-The skill resolves the active session automatically: it prefers `$CLAUDE_SESSION_ID`, falls back to the single closed gate when exactly one exists, and reports ambiguity if several sessions have closed gates (re-run with an explicit session id in that case). Closing is automatic; clearing is always a deliberate user decision.
+Both act on the session you type them in, and only when the command is the whole message. A UserPromptSubmit hook runs them as your prompt is submitted, before the model sees it. The model can't clear the gate: a closed gate denies its Bash calls, and the hook fires only for prompts you send, never for a skill the model invokes. Otherwise text injected into the content that closed the gate could tell the model to reopen it (ONL-328). Closing is automatic; clearing is always a deliberate user decision.
 
 ## Requirements
 

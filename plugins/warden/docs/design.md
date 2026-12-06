@@ -57,6 +57,8 @@ Warden's job is to keep the agent at two-of-three. It cannot un-read content, so
    │  emit gate.blocked · return {"decision":"block", reason: …}              │
    └───────────────────────────────────────────────────────────────────────┘
 
+   UserPromptSubmit, when the user's whole prompt is the command
+   (never a model tool call, so the gated model can't reopen its gate):
    /warden status  → read gate + threat record
    /warden clear   → remove lock · emit threat.cleared (cleared_by: user_override)
 ```

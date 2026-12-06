@@ -86,8 +86,9 @@ property while that content is in your context: Write, Edit, and Bash are
 blocked until you clear the gate.%s
 
 To proceed:
-  • Review the flagged source, then run  /warden clear  to reopen the gate.
-  • Run  /warden status  to see the full threat record.
+  • Review the flagged source, then send  /warden clear  as a message of its
+    own to reopen the gate. Only you can: the model cannot run it.
+  • Send  /warden status  to see the full threat record.
   • If this was a false positive, /warden clear records your override.' \
 	"$THREAT_TYPE" "$THREAT_SOURCE" "$THREAT_SOURCE_TYPE" "$SNIPPET_LINE")
 
