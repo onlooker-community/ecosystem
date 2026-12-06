@@ -162,7 +162,7 @@ When `prior_assistant_turn` is empty (first message in session or transcript una
 
 **Default: fail-closed.** When fewer than `min_valid_samples` return valid JSON, or the evaluator API call fails after one retry (2-second delay on HTTP 429), Compass blocks the write and surfaces an intervention explaining the check could not complete.
 
-**Opt-in: fail-open.** Set `error_policy: "open"` to pass writes through on evaluator failure. Emits `compass.check.skipped` with `reason: "sampler_error"`. Appropriate for automated CI pipelines.
+**Opt-in: fail-open.** Set `error_policy: "open"` to pass writes through on evaluator failure. Emits `compass.check.errored` with `reason: "sampler_error"` and `blocked: false`. Appropriate for automated CI pipelines.
 
 **Circuit breaker.** After `circuit_breaker.consecutive_failures_to_open` (default: 3) consecutive failures, Compass opens the circuit and switches to fail-open for `circuit_breaker.open_duration_seconds` (default: 300 seconds), regardless of `error_policy`. After the open window expires, Compass attempts to close with the next evaluator call. While open, emits `compass.check.skipped` with `reason: "circuit_open"`. The circuit-breaker state is session-scoped and does not persist across sessions (see Open Question 5).
 

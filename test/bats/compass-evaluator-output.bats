@@ -54,10 +54,23 @@ setup() {
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$STUB_BIN"
 	# Emits whatever the test puts in STUB_SCORE / STUB_CONCERN, so each case
-	# controls exactly what the "model" returned.
+	# controls exactly what the "model" returned. STUB_RAW replaces the reply
+	# outright, and STUB_LOG records how the nested call was started, one file
+	# per sample so the parallel samples' lines cannot interleave.
 	cat > "${STUB_BIN}/claude" <<-'STUB'
 		#!/usr/bin/env bash
-		cat >/dev/null
+		prompt=$(cat)
+		if [[ -n "${STUB_LOG:-}" ]]; then
+			{
+				printf 'MAX_THINKING_TOKENS=%s\n' "${MAX_THINKING_TOKENS-<unset>}"
+				printf 'ARG=%s\n' "$@"
+				printf 'PROMPT=%s\n' "$prompt"
+			} > "${STUB_LOG}.$$"
+		fi
+		if [[ -n "${STUB_RAW:-}" ]]; then
+			printf '%s\n' "$STUB_RAW"
+			exit 0
+		fi
 		jq -cn --arg s "${STUB_SCORE:-0.9}" --arg c "${STUB_CONCERN:-none}" \
 			'{score: $s, primary_concern: $c, one_line_rationale: "stub"}'
 	STUB
@@ -73,7 +86,7 @@ setup() {
 			source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/${lib}.sh"
 		done
 		compass_config_load "${GATE_CWD:-}"
-		compass_evaluate "Write" "/tmp/subject.txt" "write" \
+		compass_evaluate "${GATE_TOOL:-Write}" "${GATE_PATH-/tmp/subject.txt}" "${GATE_OP:-write}" \
 			"shall I refactor the parser?" "$GATE_CTX" "$SESSION_ID" > "$EVAL_OUT" || true
 		printf 'EVAL_REACHED_END\n'
 	DRV
@@ -83,9 +96,12 @@ setup() {
 _evaluate() {
 	run env PATH="${STUB_BIN}:${PATH}" \
 		CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" ONLOOKER_DIR="$ONLOOKER_DIR" HOME="$HOME" \
-		SESSION_ID="$SESSION_ID" GATE_CWD="$GATE_CWD" GATE_CTX="$LONG_CONTEXT" \
+		SESSION_ID="$SESSION_ID" GATE_CWD="$GATE_CWD" GATE_CTX="${GATE_CTX:-$LONG_CONTEXT}" \
 		EVAL_OUT="$EVAL_OUT" \
 		STUB_SCORE="${1:-0.9}" STUB_CONCERN="${2:-none}" \
+		STUB_RAW="${STUB_RAW:-}" STUB_LOG="${STUB_LOG:-}" \
+		GATE_TOOL="${GATE_TOOL:-Write}" GATE_PATH="${GATE_PATH-/tmp/subject.txt}" \
+		GATE_OP="${GATE_OP:-write}" MAX_THINKING_TOKENS=128000 \
 		bash "$DRIVER"
 }
 
@@ -169,4 +185,58 @@ _evaluate() {
 	# Pinning it so the validating regex is not tightened into rejecting it.
 	_evaluate .5 none
 	jq -e '.confidence == 0.5' "$EVAL_OUT" >/dev/null
+}
+
+# --- ONL-310: the nested call and its reply ---------------------------------
+
+@test "a reply with prose after the JSON is still a usable sample" {
+	# Haiku often follows the object with a paragraph explaining its score.
+	# Parsing the whole reply as JSON threw every such sample away.
+	STUB_RAW=$'```json\n{\n  "score": 0.8,\n  "primary_concern": "none",\n  "one_line_rationale": "clear"\n}\n```\n\nThe prior turn states the intent plainly.' \
+		_evaluate
+	[[ "$output" == *"EVAL_REACHED_END"* ]] || return 1
+	jq -e '.decision == "pass" and .confidence == 0.8 and .sample_count == 5' \
+		"$EVAL_OUT" >/dev/null
+}
+
+@test "a reply with no JSON object is still discarded" {
+	STUB_RAW='I cannot evaluate this request.' _evaluate
+	jq -e '.error == "insufficient_valid_samples"' "$EVAL_OUT" >/dev/null
+}
+
+@test "the nested call runs without thinking and without the user's settings" {
+	# The user's settings export MAX_THINKING_TOKENS, which every hook
+	# inherits, and the nested session reloads it from those settings. A
+	# sample then spent 600-1,000 tokens thinking and took 11-17s against an
+	# 8s limit, so no evaluation completed for a month.
+	STUB_LOG="${BATS_TEST_TMPDIR}/stub.log" _evaluate 0.9 none
+	local logs=("${BATS_TEST_TMPDIR}"/stub.log.*) log
+	[ "${#logs[@]}" -eq 5 ] || return 1
+	for log in "${logs[@]}"; do
+		grep -qx 'MAX_THINKING_TOKENS=0' "$log" || return 1
+		grep -A1 -x 'ARG=--setting-sources' "$log" | grep -qx 'ARG=' || return 1
+		grep -qx 'ARG=--strict-mcp-config' "$log" || return 1
+	done
+}
+
+@test "too few usable samples is an error even when error_policy is open" {
+	# The policy is the gate's to apply. Answering "pass" here made the gate
+	# log 705 evaluator failures as compass.check.passed with confidence 0.
+	printf '%s\n' '{"compass":{"error_policy":"open"}}' > "${GATE_CWD}/.claude/settings.json"
+	_evaluate high none
+	[[ "$output" == *"EVAL_REACHED_END"* ]] || return 1
+	jq -e '.decision == "error" and .error == "insufficient_valid_samples"' \
+		"$EVAL_OUT" >/dev/null
+}
+
+@test "a Bash check shows the evaluator the command as the tool input" {
+	# The command only reached the context excerpt, and tool_input said
+	# "path:" with nothing after it, so the model scored ordinary commands
+	# 0.0 as a write with no target.
+	GATE_TOOL=Bash GATE_PATH="" GATE_OP=bash_write \
+		GATE_CTX='git commit -m "fix(warden): stop closing the gate on ordinary source files"' \
+		STUB_LOG="${BATS_TEST_TMPDIR}/stub.log" _evaluate 0.9 none
+	local logs=("${BATS_TEST_TMPDIR}"/stub.log.*)
+	grep -q '^command: git commit -m "fix(warden)' "${logs[0]}" || return 1
+	! grep -q '^path: *$' "${logs[0]}"
 }
