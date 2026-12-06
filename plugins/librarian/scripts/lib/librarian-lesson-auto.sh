@@ -62,12 +62,19 @@ _LIBRARIAN_LESSON_JUDGE_MAX_TURNS=4
 # the repo, these do not. See ONL-168 before assuming a verdict from here
 # matches one from there.
 #
+# The prompt has to be the judge's whole input (ONL-255): no CLAUDE.md,
+# MEMORY.md, MCP servers or inherited thinking budget. An empty
+# --setting-sources also drops the user's enabledPlugins, and then `--agent`
+# fails with "not found", so tribunal is enabled here on its own. Its plugin id
+# is the one this marketplace publishes.
+#
 # Usage: _librarian_lesson_auto_judge <agent_name> <prompt> [model]
 _librarian_lesson_auto_judge() {
 	local agent="$1" prompt="$2" model="${3:-}"
 	command -v claude >/dev/null 2>&1 || return 0
 
-	local args=(-p --max-turns "$_LIBRARIAN_LESSON_JUDGE_MAX_TURNS" --agent "$agent" --settings '{"disableAllHooks":true}')
+	local args=(-p --max-turns "$_LIBRARIAN_LESSON_JUDGE_MAX_TURNS" --agent "$agent" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false,"enabledPlugins":{"tribunal@onlooker-community":true}}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local timeout_seconds response=""
@@ -75,11 +82,11 @@ _librarian_lesson_auto_judge() {
 	case "$timeout_seconds" in ''|null) timeout_seconds=120 ;; esac
 
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | timeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | gtimeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
 	else
-		response=$(printf '%s' "$prompt" | claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 claude "${args[@]}" 2>/dev/null) || response=""
 	fi
 
 	# Reuse the transform's prose-tolerant extractor: a judge that wrapped its

@@ -16,6 +16,15 @@
 # This guard is textual on purpose. The flag has to be on the same line that
 # starts the invocation or builds its `-p` argument array, so a new call site
 # that forgets it fails here instead of in somebody's bill.
+#
+# The prompt also has to be the call's whole input (ONL-255). Without
+# `--setting-sources ''` the nested session loads the ending session's
+# CLAUDE.md and the user's; without `"autoMemoryEnabled":false` it loads the
+# project's MEMORY.md; `--strict-mcp-config` skips starting the user's MCP
+# servers. And a hook inherits the user's MAX_THINKING_TOKENS, which made
+# compass's Haiku calls take 11-17s instead of about 3s (ONL-310), so every
+# invocation sets it to 0. These may sit on the line after the one that starts
+# the argument array, since the array usually wraps there.
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
@@ -27,6 +36,27 @@ setup() {
 _nested_claude_sites() {
 	grep -rnE --include='*.sh' \
 		'(\bclaude -p\b|=\( *-p\b)' \
+		"${REPO_ROOT}"/plugins/*/scripts \
+		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
+}
+
+# Prints each call site joined with the line after it, where a wrapped argument
+# array continues.
+_nested_claude_site_args() {
+	local site file line
+	while IFS= read -r site; do
+		file=${site%%:*}
+		line=${site#*:}
+		line=${line%%:*}
+		printf '%s:%s: %s\n' "$file" "$line" "$(sed -n "${line},$((line + 1))p" "$file" | tr '\n' ' ')"
+	done < <(_nested_claude_sites)
+}
+
+# Prints file:line for every line that runs the claude binary with arguments,
+# directly or through timeout.
+_nested_claude_invocations() {
+	grep -rnE --include='*.sh' \
+		'\bclaude ("\$\{|-p\b)' \
 		"${REPO_ROOT}"/plugins/*/scripts \
 		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
 }
@@ -47,6 +77,41 @@ _nested_claude_sites() {
 	missing=$(_nested_claude_sites | grep -v '"disableAllHooks":true' || true)
 	if [[ -n "$missing" ]]; then
 		printf 'claude -p without --settings {"disableAllHooks":true}:\n%s\n' "$missing" >&2
+		return 1
+	fi
+}
+
+@test "every claude -p a plugin starts gets only its prompt as context" {
+	local site missing=""
+	while IFS= read -r site; do
+		[[ "$site" == *"--setting-sources ''"* \
+			&& "$site" == *'"autoMemoryEnabled":false'* \
+			&& "$site" == *"--strict-mcp-config"* ]] || missing+="${site}"$'\n'
+	done < <(_nested_claude_site_args)
+	if [[ -n "$missing" ]]; then
+		printf "claude -p without --setting-sources '', autoMemoryEnabled:false and --strict-mcp-config:\n%s" "$missing" >&2
+		return 1
+	fi
+}
+
+@test "every nested claude call turns thinking off" {
+	local sites site file line missing=""
+	sites=$(_nested_claude_invocations)
+	# Non-vacuous: every plugin with a call site has an invocation too.
+	[[ $(printf '%s\n' "$sites" | grep -c .) -ge 8 ]] || {
+		printf 'found only these invocations:\n%s\n' "$sites" >&2
+		return 1
+	}
+	while IFS= read -r site; do
+		file=${site%%:*}
+		line=${site#*:}
+		line=${line%%:*}
+		# The variable may sit on the line before, when timeout wraps.
+		sed -n "$((line > 1 ? line - 1 : 1)),${line}p" "$file" | grep -q 'MAX_THINKING_TOKENS=0' \
+			|| missing+="${site}"$'\n'
+	done <<< "$sites"
+	if [[ -n "$missing" ]]; then
+		printf 'claude invoked without MAX_THINKING_TOKENS=0:\n%s' "$missing" >&2
 		return 1
 	fi
 }

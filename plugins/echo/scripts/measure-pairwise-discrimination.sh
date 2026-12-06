@@ -137,16 +137,19 @@ _ask() {
 	local rel_a="$1" body_a="$2" rel_b="$3" body_b="$4"
 	echo_build_pairwise_prompt "$rel_a" "$body_a" "$rel_b" "$body_b" > "$PROMPT_FILE"
 
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true}')
+	# The prompt alone (ONL-255), so a measurement doesn't depend on whose
+	# CLAUDE.md, memory or thinking budget the run picked up.
+	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$EVAL_MODEL" ]] && args+=(--model "$EVAL_MODEL")
 
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(timeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(gtimeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	else
-		response=$(claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	fi
 
 	local clean verdict

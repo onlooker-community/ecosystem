@@ -46,6 +46,10 @@ _cartographer_read_files_for_prompt() {
 # outright ("error: unknown option '--max-tokens'", exit 1); passing it meant
 # every analysis cartographer ever attempted failed in milliseconds. counsel
 # (#79) and scribe fixed the same defect; cartographer kept all three call sites.
+#
+# The prompt has to be the whole input (ONL-255). The prompt already carries the
+# instruction files under audit, so the nested session must not load its own
+# CLAUDE.md, MEMORY.md, MCP servers or the user's thinking budget on top.
 _cartographer_run_cli() {
 	local prompt="$1" model="$2" timeout_s="$3"
 
@@ -54,7 +58,8 @@ _cartographer_run_cli() {
 
 	local response cli_status=0
 	response=$(printf '%s' "$prompt" \
-		| $_CARTOGRAPHER_TIMEOUT_CMD "$timeout_s" claude -p --settings '{"disableAllHooks":true}' \
+		| MAX_THINKING_TOKENS=0 $_CARTOGRAPHER_TIMEOUT_CMD "$timeout_s" claude -p --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}' \
+			--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
 			--max-turns 1 \
 			--model "$model" \
 			2>"$cli_err") || cli_status=$?

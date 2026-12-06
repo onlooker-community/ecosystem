@@ -164,8 +164,11 @@ librarian_classifier_call() {
 	# proposal re-run that way found its own memory and called itself a
 	# duplicate. An empty --setting-sources drops both CLAUDE.md files but not
 	# auto-memory, which autoMemoryEnabled turns off. --bare would cover both,
-	# but it only authenticates with ANTHROPIC_API_KEY.
-	local args=(-p --max-turns 1 --setting-sources '' --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}')
+	# but it only authenticates with ANTHROPIC_API_KEY. The empty MCP config
+	# skips the user's servers, and MAX_THINKING_TOKENS=0 below drops the
+	# thinking budget the hook inherits (ONL-255).
+	local args=(-p --max-turns 1 --setting-sources '' --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local bound
@@ -179,11 +182,11 @@ librarian_classifier_call() {
 	# is the only reason the first two branches work at all.
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(timeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(gtimeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(command claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 command claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	rm -f "$prompt_file"
