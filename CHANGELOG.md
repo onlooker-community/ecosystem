@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.0...ecosystem-v0.89.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **warden:** stop closing the gate on ordinary source files :see_no_evil: ([#645](https://github.com/onlooker-community/ecosystem/issues/645)) ([80e846d](https://github.com/onlooker-community/ecosystem/commit/80e846da1b774e8dbf85afc5b69a2dc9fccd5766))
+
 ## [0.89.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.88.0...ecosystem-v0.89.0) (2026-12-01)
 
 
