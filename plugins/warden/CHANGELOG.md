@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.7](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.6...warden-v0.8.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* **warden:** stop closing the gate on ordinary source files :see_no_evil: ([#645](https://github.com/onlooker-community/ecosystem/issues/645)) ([80e846d](https://github.com/onlooker-community/ecosystem/commit/80e846da1b774e8dbf85afc5b69a2dc9fccd5766))
+
 ## [0.8.6](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.5...warden-v0.8.6) (2026-11-22)
 
 
