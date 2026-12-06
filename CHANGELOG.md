@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.2](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.1...ecosystem-v0.89.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **compass:** finish checks in time and let read-only Bash through :compass: ([#647](https://github.com/onlooker-community/ecosystem/issues/647)) ([3919d5c](https://github.com/onlooker-community/ecosystem/commit/3919d5cb08ffc33f3b6dd8ef289ac055a30a0c24))
+
 ## [0.89.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.0...ecosystem-v0.89.1) (2026-12-06)
 
 
