@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.8](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.7...warden-v0.8.8) (2026-12-07)
+
+
+### Bug Fixes
+
+* **warden:** let only the user's own prompt reopen the gate :key: ([#651](https://github.com/onlooker-community/ecosystem/issues/651)) ([2dd497b](https://github.com/onlooker-community/ecosystem/commit/2dd497b450de47c15539c3184eca3ec150e2ebf1))
+
 ## [0.8.7](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.6...warden-v0.8.7) (2026-12-06)
 
 
