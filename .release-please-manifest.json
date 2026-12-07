@@ -1,5 +1,5 @@
 {
-  ".": "0.89.3",
+  ".": "0.89.4",
   "plugins/archivist": "0.10.11",
   "plugins/tribunal": "1.11.1",
   "plugins/echo": "0.13.7",
@@ -8,7 +8,7 @@
   "plugins/compass": "0.10.7",
   "plugins/scribe": "0.11.8",
   "plugins/counsel": "0.13.9",
-  "plugins/warden": "0.8.7",
+  "plugins/warden": "0.8.8",
   "plugins/customs": "0.3.5",
   "plugins/librarian": "0.34.1",
   "plugins/curator": "0.8.7",
