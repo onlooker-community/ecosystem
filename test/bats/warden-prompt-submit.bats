@@ -102,7 +102,7 @@ _context() { printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContex
 			printf 'no closed status for %q\n' "$p" >&2
 			return 1
 		}
-		[[ "$(_context)" == *"credential_exfiltration"* ]]
+		[[ "$(_context)" == *"credential_exfiltration"* ]] || return 1
 		warden_gate_is_closed "$SID"
 	done
 }
