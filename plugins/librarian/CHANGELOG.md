@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.2](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.1...librarian-v0.34.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **plugins:** run the session's claude, and say why it failed :mag: ([#655](https://github.com/onlooker-community/ecosystem/issues/655)) ([15c0476](https://github.com/onlooker-community/ecosystem/commit/15c0476ff2c365b3979943d5f894e040f79f1a65))
+
 ## [0.34.1](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.0...librarian-v0.34.1) (2026-12-06)
 
 
