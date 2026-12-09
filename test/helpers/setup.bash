@@ -57,6 +57,11 @@ setup_test_env() {
   # but a test that unsets CLAUDE_HOME would otherwise inherit the developer's
   # real CLAUDE_CONFIG_DIR and read their actual memory store.
   unset CLAUDE_CONFIG_DIR
+
+  # Nested `claude -p` calls run the binary Claude Code names here (ONL-330).
+  # Tests stub `claude` on PATH, so a suite run inside a Claude session would
+  # otherwise call the real model.
+  unset CLAUDE_CODE_EXECPATH
 }
 
 # Produce an ISO-8601 UTC timestamp offset from "now" by N days into the past.

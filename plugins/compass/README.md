@@ -153,7 +153,7 @@ Compass emits the canonical `compass.*` event surface from [`@onlooker-community
 ## Requirements
 
 - The `ecosystem` plugin installed (for the `~/.onlooker/` substrate and canonical event emission).
-- `claude` CLI on `PATH` (the evaluator shells out to `claude -p` for each sample).
+- The `claude` CLI (the evaluator shells out to `claude -p` for each sample). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission.
 

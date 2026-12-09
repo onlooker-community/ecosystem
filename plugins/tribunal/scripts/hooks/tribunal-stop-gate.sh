@@ -176,7 +176,11 @@ if [[ "$SKIP_IF_CLEAN" == "true" && ${#SESSION_FILES[@]} -eq 0 ]]; then
 	_done "no_file_changes"
 fi
 
-if ! command -v claude >/dev/null 2>&1; then
+# The claude running this session, not whatever PATH finds (ONL-330).
+CLAUDE_BIN="claude"
+[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && CLAUDE_BIN="$CLAUDE_CODE_EXECPATH"
+
+if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
 	_done "claude_unavailable"
 fi
 
@@ -237,11 +241,11 @@ CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEna
 RESPONSE=""
 _JUDGE_RC=0
 if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout 60 "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout 60 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout 60 "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 else
-	RESPONSE=$(MAX_THINKING_TOKENS=0 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
+	RESPONSE=$(MAX_THINKING_TOKENS=0 "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || _JUDGE_RC=$?
 fi
 
 # Report a judge that never answered instead of swallowing it (ecosystem-449.32).

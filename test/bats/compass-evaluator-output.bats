@@ -67,6 +67,16 @@ setup() {
 				printf 'PROMPT=%s\n' "$prompt"
 			} > "${STUB_LOG}.$$"
 		fi
+		# A failed call, as the real CLI fails: logged out, it prints the reason
+		# on stdout and exits 1. STUB_STDERR puts it on stderr instead.
+		if [[ -n "${STUB_FAIL:-}" ]]; then
+			printf '%s\n' "$STUB_FAIL"
+			exit 1
+		fi
+		if [[ -n "${STUB_STDERR:-}" ]]; then
+			printf '%s\n' "$STUB_STDERR" >&2
+			exit 1
+		fi
 		if [[ -n "${STUB_RAW:-}" ]]; then
 			printf '%s\n' "$STUB_RAW"
 			exit 0
@@ -99,7 +109,9 @@ _evaluate() {
 		SESSION_ID="$SESSION_ID" GATE_CWD="$GATE_CWD" GATE_CTX="${GATE_CTX:-$LONG_CONTEXT}" \
 		EVAL_OUT="$EVAL_OUT" \
 		STUB_SCORE="${1:-0.9}" STUB_CONCERN="${2:-none}" \
-		STUB_RAW="${STUB_RAW:-}" STUB_LOG="${STUB_LOG:-}" \
+		STUB_RAW="${STUB_RAW:-}" STUB_LOG="${STUB_LOG:-}" STUB_STDERR="${STUB_STDERR:-}" \
+		STUB_FAIL="${STUB_FAIL:-}" \
+		CLAUDE_CODE_EXECPATH="${CLAUDE_CODE_EXECPATH:-}" \
 		GATE_TOOL="${GATE_TOOL:-Write}" GATE_PATH="${GATE_PATH-/tmp/subject.txt}" \
 		GATE_OP="${GATE_OP:-write}" MAX_THINKING_TOKENS=128000 \
 		bash "$DRIVER"
@@ -239,4 +251,46 @@ _evaluate() {
 	local logs=("${BATS_TEST_TMPDIR}"/stub.log.*)
 	grep -q '^command: git commit -m "fix(warden)' "${logs[0]}" || return 1
 	! grep -q '^path: *$' "${logs[0]}"
+}
+
+# --- ONL-330: which claude, and why it failed --------------------------------
+
+# _running_claude: a second stub, off PATH, standing in for the binary Claude
+# Code names in CLAUDE_CODE_EXECPATH. It answers a score the PATH stub never
+# does, so the verdict shows which one ran.
+_running_claude() {
+	local bin="${BATS_TEST_TMPDIR}/running/claude"
+	mkdir -p "${bin%/*}"
+	printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' \
+		'printf "%s\n" "{\"score\":0.77,\"primary_concern\":\"none\",\"one_line_rationale\":\"running\"}"' > "$bin"
+	chmod +x "$bin"
+	printf '%s' "$bin"
+}
+
+@test "the nested call runs the claude that is running this session" {
+	# On this machine `claude` in a shell is an account picker, and ~/.claude is
+	# logged out. A bare `claude` resolved through PATH works only by luck.
+	CLAUDE_CODE_EXECPATH="$(_running_claude)" _evaluate 0.9 none
+	[[ "$output" == *"EVAL_REACHED_END"* ]] || return 1
+	jq -e '.decision == "pass" and .confidence == 0.77' "$EVAL_OUT" >/dev/null
+}
+
+@test "without a usable CLAUDE_CODE_EXECPATH the nested call uses claude on PATH" {
+	CLAUDE_CODE_EXECPATH="${BATS_TEST_TMPDIR}/no-such/claude" _evaluate 0.9 none
+	jq -e '.decision == "pass" and .confidence == 0.9' "$EVAL_OUT" >/dev/null
+}
+
+@test "a failed nested call says why in the evaluator's error" {
+	# On 2026-12-08 this was thrown away, and compass could only report
+	# sampler_error while it blocked every Bash call. Measured against the
+	# real CLI under a logged-out account: the reason is on stdout, exit 1.
+	STUB_FAIL='Not logged in · Please run /login' _evaluate
+	[[ "$output" == *"EVAL_REACHED_END"* ]] || return 1
+	jq -e '.decision == "error" and .detail == "Not logged in · Please run /login"' \
+		"$EVAL_OUT" >/dev/null
+}
+
+@test "a failure reported on stderr is kept too" {
+	STUB_STDERR="error: unknown option '--max-tokens'" _evaluate
+	jq -e '.detail == "error: unknown option '"'"'--max-tokens'"'"'"' "$EVAL_OUT" >/dev/null
 }

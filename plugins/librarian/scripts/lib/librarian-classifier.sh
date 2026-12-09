@@ -142,7 +142,10 @@ librarian_classifier_call() {
 	local max_tokens="${4:-256}"
 	local memory_index="${5:-}"
 
-	command -v claude >/dev/null 2>&1 || return 0
+	# The claude running this session, not whatever PATH finds (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+	command -v "$claude_bin" >/dev/null 2>&1 || return 0
 	[[ -z "$artifact" ]] && return 0
 
 	local prompt_file
@@ -174,19 +177,18 @@ librarian_classifier_call() {
 	local bound
 	bound=$(_librarian_classifier_timeout)
 
-	# The bare-claude branch is last for a reason beyond preference. In any
-	# shell where an account-picker function named `claude` is defined, calling
-	# it as a command runs the FUNCTION -- which on this machine prints "pick an
-	# account" and returns 1, so the classifier fails silently on every call.
-	# `timeout claude ...` executes a PROGRAM and bypasses the function, which
-	# is the only reason the first two branches work at all.
+	# In any shell where an account-picker function named `claude` is defined,
+	# calling it as a command runs the FUNCTION -- which on this machine prints
+	# "pick an account" and returns 1, so the classifier failed silently on every
+	# call. $claude_bin is a path when Claude Code names one, and `command`
+	# keeps the fallback off any function of that name.
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$bound" "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$bound" claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$bound" "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(MAX_THINKING_TOKENS=0 command claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 command "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	rm -f "$prompt_file"

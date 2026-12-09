@@ -267,6 +267,34 @@ Choose a path:
 		|| printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Compass blocked this write — intent unclear."}}'
 }
 
+# Block for an evaluator that could not run. Not a verdict: no evaluator
+# scored the call, so this names the failure instead of a disagreement it
+# never measured (ONL-330).
+_compass_error_intervention() {
+	local tool_name="$1"
+	local file_path="$2"
+	local detail="${3:-unknown error}"
+
+	local message
+	message=$(printf \
+'Compass blocked this call — its evaluator could not run, so nothing judged it.
+
+  File: %s
+  Tool: %s
+  Evaluator error: %s
+
+Compass fails closed when it cannot evaluate. Choose a path:
+  • Fix the cause and retry  — an auth error clears with /login
+  • Type compass: proceed    — allow this one call
+  • Type compass: cancel     — abandon it' \
+		"${file_path:-(none)}" "$tool_name" "$detail")
+
+	jq -n \
+		--arg message "$message" \
+		'{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $message}}' 2>/dev/null \
+		|| printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Compass blocked this call — its evaluator could not run."}}'
+}
+
 # -----------------------------------------------------------------------
 # Main gate function.
 # $1 — tool_name      (Write | Edit | MultiEdit | Bash)
@@ -535,10 +563,9 @@ compass_run_gate() {
 		fi
 
 		# fail-closed: block
-		_compass_intervention \
-			"$tool_name" "$file_path" "" "" "none" \
-			"Evaluator failed — cannot verify intent clarity." \
-			"$session_id" "$confidence_threshold" "$stddev_threshold"
+		local eval_detail
+		eval_detail=$(printf '%s' "$eval_result" | jq -r '.detail // empty' 2>/dev/null) || eval_detail=""
+		_compass_error_intervention "$tool_name" "$file_path" "${eval_detail:-unknown error}"
 		return $_block_exit
 	fi
 

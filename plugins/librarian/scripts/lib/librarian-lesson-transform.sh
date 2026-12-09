@@ -168,7 +168,10 @@ librarian_lesson_call() {
 	local artifact="$1"
 	local model="${2:-}"
 
-	command -v claude >/dev/null 2>&1 || return 0
+	# The claude running this session, not whatever PATH finds (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+	command -v "$claude_bin" >/dev/null 2>&1 || return 0
 	[[ -z "$artifact" ]] && return 0
 
 	local prompt_file
@@ -198,12 +201,12 @@ librarian_lesson_call() {
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
 		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" \
-			claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+			"$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
 		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" \
-			claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+			"$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(MAX_THINKING_TOKENS=0 claude "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	rm -f "$prompt_file"

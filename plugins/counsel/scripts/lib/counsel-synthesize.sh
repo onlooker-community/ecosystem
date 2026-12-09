@@ -78,7 +78,11 @@ counsel_synthesize() {
 
 	[[ -z "$events_text" ]] && return 1
 
-	if ! command -v claude >/dev/null 2>&1; then
+	# The claude running this session, not whatever PATH finds (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+
+	if ! command -v "$claude_bin" >/dev/null 2>&1; then
 		printf 'counsel_synthesize: claude CLI not found\n' >&2
 		return 1
 	fi
@@ -105,11 +109,11 @@ counsel_synthesize() {
 
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_s" claude "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	else
-		response=$(MAX_THINKING_TOKENS=0 claude "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
 	fi
 
 	[[ -z "$response" ]] && return 1

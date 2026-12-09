@@ -25,17 +25,25 @@
 # compass's Haiku calls take 11-17s instead of about 3s (ONL-310), so every
 # invocation sets it to 0. These may sit on the line after the one that starts
 # the argument array, since the array usually wraps there.
+#
+# And the binary has to be the one running the session (ONL-330). A bare
+# `claude` is whatever PATH finds; on the dogfood machine that name is an
+# account picker in a shell and ~/.claude is logged out. Each site runs
+# "$claude_bin" (or "$CLAUDE_BIN"), set from CLAUDE_CODE_EXECPATH.
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
 }
+
+# How a site names the binary: the resolved variable, or a bare `claude`.
+_CLAUDE_CMD='(\bclaude|"\$\{?(claude_bin|CLAUDE_BIN)\}?")'
 
 # Prints file:line for every line under plugins/*/scripts that starts a
 # `claude -p` invocation or a `-p` argument array. Comments, and messages that
 # only mention `claude -p`, are excluded.
 _nested_claude_sites() {
 	grep -rnE --include='*.sh' \
-		'(\bclaude -p\b|=\( *-p\b)' \
+		"(${_CLAUDE_CMD} -p\\b|=\\( *-p\\b)" \
 		"${REPO_ROOT}"/plugins/*/scripts \
 		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
 }
@@ -56,7 +64,7 @@ _nested_claude_site_args() {
 # directly or through timeout.
 _nested_claude_invocations() {
 	grep -rnE --include='*.sh' \
-		'\bclaude ("\$\{|-p\b)' \
+		"${_CLAUDE_CMD} (\"\\\$\\{|-p\\b)" \
 		"${REPO_ROOT}"/plugins/*/scripts \
 		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
 }
@@ -112,6 +120,35 @@ _nested_claude_invocations() {
 	done <<< "$sites"
 	if [[ -n "$missing" ]]; then
 		printf 'claude invoked without MAX_THINKING_TOKENS=0:\n%s' "$missing" >&2
+		return 1
+	fi
+}
+
+@test "every nested claude call runs the binary that is running the session" {
+	local sites bare file missing=""
+	sites=$(_nested_claude_invocations)
+	[[ $(printf '%s\n' "$sites" | grep -c .) -ge 8 ]] || return 1
+	bare=$(printf '%s\n' "$sites" | grep -E '\bclaude ("\$\{|-p\b)' || true)
+	if [[ -n "$bare" ]]; then
+		printf 'claude run by bare name, not the session binary:\n%s\n' "$bare" >&2
+		return 1
+	fi
+	# And each file that runs it takes the binary from CLAUDE_CODE_EXECPATH.
+	while IFS= read -r file; do
+		grep -q 'CLAUDE_CODE_EXECPATH' "$file" || missing+="${file}"$'\n'
+	done < <(printf '%s\n' "$sites" | cut -d: -f1 | sort -u)
+	if [[ -n "$missing" ]]; then
+		printf 'runs claude without reading CLAUDE_CODE_EXECPATH:\n%s' "$missing" >&2
+		return 1
+	fi
+}
+
+@test "no plugin checks for a bare claude before running the session binary" {
+	local bare
+	bare=$(grep -rnE --include='*.sh' 'command -v claude\b' "${REPO_ROOT}"/plugins/*/scripts \
+		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+	if [[ -n "$bare" ]]; then
+		printf 'checks for claude on PATH instead of the session binary:\n%s\n' "$bare" >&2
 		return 1
 	fi
 }

@@ -202,6 +202,44 @@ _settings() {
 	_last_event compass.check.errored | jq -e '.payload.blocked == true' >/dev/null
 }
 
+# --- ONL-330: what the block says when the evaluator could not run ------------
+
+_block_reason() { printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason'; }
+
+@test "a block from an evaluator that could not run says why, and is no verdict" {
+	# 2026-12-08: the nested call failed right after a /login, and the block
+	# said "low confidence and high evaluator disagreement" with no numbers.
+	_seed_state 0
+	_settings '{"compass":{"error_policy":"closed"}}'
+	# As the real CLI fails when logged out: the reason on stdout, exit 1.
+	_stub_claude 'echo "Not logged in · Please run /login"; exit 1'
+
+	run compass_run_gate "Bash" "" "bash_write" \
+		"$LONG_CONTEXT" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+	printf '%s' "$output" | jq -e \
+		'.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || return 1
+
+	local reason
+	reason=$(_block_reason)
+	[[ "$reason" == *"evaluator could not run"* ]] || return 1
+	[[ "$reason" == *"Not logged in · Please run /login"* ]] || return 1
+	[[ "$reason" == *"compass: proceed"* ]] || return 1
+	[[ "$reason" != *"disagreement"* ]] || return 1
+	[[ "$reason" != *"Confidence:"* ]] || return 1
+}
+
+@test "a block from a timed-out evaluator says it timed out" {
+	_seed_state 0
+	_settings '{"compass":{"error_policy":"closed","evaluator":{"sample_timeout_seconds":1}}}'
+	_stub_claude 'sleep 5'
+
+	run compass_run_gate "Write" "/tmp/denial-h.txt" "write" \
+		"$LONG_CONTEXT" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+	[[ "$(_block_reason)" == *"timed out after 1s"* ]]
+}
+
 @test "a sample that outlives its time limit under error_policy open is errored, not blocked" {
 	_seed_state 0
 	_settings '{"compass":{"error_policy":"open","evaluator":{"sample_timeout_seconds":1}}}'

@@ -82,7 +82,10 @@ onlooker_project_resolve "$CWD"
 PROJECT_KEY="$ONLOOKER_PROJECT_KEY"
 [[ -z "$PROJECT_KEY" ]] && _done
 
-command -v claude >/dev/null 2>&1 || _done
+# The claude assayer-audit.sh will run: this session's, not PATH's (ONL-330).
+CLAUDE_BIN="claude"
+[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && CLAUDE_BIN="$CLAUDE_CODE_EXECPATH"
+command -v "$CLAUDE_BIN" >/dev/null 2>&1 || _done
 command -v jq >/dev/null 2>&1 || _done
 
 [[ -f "$TRANSCRIPT_PATH" ]] || _done

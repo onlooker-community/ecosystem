@@ -143,13 +143,17 @@ _ask() {
 		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$EVAL_MODEL" ]] && args+=(--model "$EVAL_MODEL")
 
+	# The claude running this session, when there is one (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+
 	local response=""
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	else
-		response=$(MAX_THINKING_TOKENS=0 claude "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
+		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
 	fi
 
 	local clean verdict

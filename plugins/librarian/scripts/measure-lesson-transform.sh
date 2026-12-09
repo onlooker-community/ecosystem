@@ -206,7 +206,8 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 	exit 0
 fi
 
-command -v claude >/dev/null 2>&1 || {
+# The transform runs this session's claude when Claude Code names one (ONL-330).
+command -v "${CLAUDE_CODE_EXECPATH:-claude}" >/dev/null 2>&1 || {
 	printf 'claude is not on PATH; nothing to measure\n' >&2
 	exit 1
 }

@@ -71,7 +71,10 @@ _LIBRARIAN_LESSON_JUDGE_MAX_TURNS=4
 # Usage: _librarian_lesson_auto_judge <agent_name> <prompt> [model]
 _librarian_lesson_auto_judge() {
 	local agent="$1" prompt="$2" model="${3:-}"
-	command -v claude >/dev/null 2>&1 || return 0
+	# The claude running this session, not whatever PATH finds (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+	command -v "$claude_bin" >/dev/null 2>&1 || return 0
 
 	local args=(-p --max-turns "$_LIBRARIAN_LESSON_JUDGE_MAX_TURNS" --agent "$agent" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false,"enabledPlugins":{"tribunal@onlooker-community":true}}'
 		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
@@ -82,11 +85,11 @@ _librarian_lesson_auto_judge() {
 	case "$timeout_seconds" in ''|null) timeout_seconds=120 ;; esac
 
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
 	else
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 claude "${args[@]}" 2>/dev/null) || response=""
+		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
 	fi
 
 	# Reuse the transform's prose-tolerant extractor: a judge that wrapped its
