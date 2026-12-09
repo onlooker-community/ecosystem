@@ -62,5 +62,5 @@ The harness measures in a throwaway `ONLOOKER_DIR`: a decline is terminal, so an
 
 - The `ecosystem` plugin installed (for `~/.onlooker/` substrate).
 - `archivist` plugin installed (Librarian reads its artifact files; Librarian degrades to no-op if archivist is absent).
-- `claude` CLI on `PATH` for the classifier call.
+- The `claude` CLI for the classifier call. It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.

@@ -101,6 +101,6 @@ Counsel emits its event surface through [`@onlooker-community/schema`](https://g
 ## Requirements
 
 - The `ecosystem` plugin installed (for the `~/.onlooker/` substrate and canonical event emission).
-- `claude` CLI on `PATH` (the hook shells out to `claude -p` for the synthesis pass).
+- The `claude` CLI (the hook shells out to `claude -p` for the synthesis pass). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission.

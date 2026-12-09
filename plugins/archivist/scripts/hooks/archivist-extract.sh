@@ -105,8 +105,12 @@ if [[ -z "$TRANSCRIPT_PATH" || ! -f "$TRANSCRIPT_PATH" ]]; then
 	hook_health_exit 0
 fi
 
-if ! command -v claude >/dev/null 2>&1; then
-	_approve "Archivist: claude CLI not on PATH, skipping extraction"
+# The claude running this session, not whatever PATH finds (ONL-330).
+CLAUDE_BIN="claude"
+[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && CLAUDE_BIN="$CLAUDE_CODE_EXECPATH"
+
+if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
+	_approve "Archivist: claude CLI not found, skipping extraction"
 	hook_health_exit 0
 fi
 
@@ -187,11 +191,11 @@ EXTRACTION_TIMEOUT=90
 
 RESPONSE=""
 if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout "$EXTRACTION_TIMEOUT" "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout "$EXTRACTION_TIMEOUT" claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout "$EXTRACTION_TIMEOUT" "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 else
-	RESPONSE=$(MAX_THINKING_TOKENS=0 claude "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
+	RESPONSE=$(MAX_THINKING_TOKENS=0 "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
 fi
 
 if [[ -z "$RESPONSE" ]]; then

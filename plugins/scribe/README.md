@@ -104,7 +104,7 @@ Scribe emits the canonical `scribe.*` event surface from [`@onlooker-community/s
 ## Requirements
 
 - The `ecosystem` plugin installed (for the `~/.onlooker/` substrate and canonical event emission). Scribe declares `"requires": ["ecosystem"]`.
-- `claude` CLI on `PATH` (the Stop hook shells out to `claude -p` for the extraction pass).
+- The `claude` CLI (the Stop hook shells out to `claude -p` for the extraction pass). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission.
 - `shasum` or `sha256sum` for project-key derivation (standard on macOS and most Linux distributions).

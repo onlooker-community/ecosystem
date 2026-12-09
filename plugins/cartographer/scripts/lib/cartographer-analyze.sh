@@ -56,9 +56,13 @@ _cartographer_run_cli() {
 	local cli_err
 	cli_err=$(mktemp -t cartographer-cli-err.XXXXXX 2>/dev/null) || cli_err="/tmp/cartographer-cli-err.$$"
 
+	# The claude running this session, not whatever PATH finds (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+
 	local response cli_status=0
 	response=$(printf '%s' "$prompt" \
-		| MAX_THINKING_TOKENS=0 $_CARTOGRAPHER_TIMEOUT_CMD "$timeout_s" claude -p --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}' \
+		| MAX_THINKING_TOKENS=0 $_CARTOGRAPHER_TIMEOUT_CMD "$timeout_s" "$claude_bin" -p --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}' \
 			--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
 			--max-turns 1 \
 			--model "$model" \

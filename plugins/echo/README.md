@@ -93,7 +93,7 @@ Nothing reads them. They are harmless and left in place rather than deleted, sin
 
 ## Requirements
 
-- `claude` CLI on `PATH` — both runners shell out to `claude -p`.
+- The `claude` CLI — both runners shell out to `claude -p`. Run from a Claude Code session, they use that session's binary (`CLAUDE_CODE_EXECPATH`); otherwise `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for the statistics modules.
 

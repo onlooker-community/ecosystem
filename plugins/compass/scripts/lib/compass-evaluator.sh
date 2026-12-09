@@ -103,8 +103,15 @@ _compass_run_single_eval() {
 	local timeout_secs="$3"
 	local output_file="$4"
 
-	if ! command -v claude >/dev/null 2>&1; then
-		printf '{"error":"claude_cli_missing"}' > "$output_file"
+	# Run the claude that is running this session, not whatever `claude` PATH
+	# finds: on the dogfood machine that name is an account picker in a shell,
+	# and the default account is logged out (ONL-330). CLAUDE_CONFIG_DIR, the
+	# account, is inherited.
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+
+	if ! command -v "$claude_bin" >/dev/null 2>&1; then
+		printf '{"error":"claude_cli_missing","detail":"claude CLI not found"}' > "$output_file"
 		return 1
 	fi
 
@@ -126,21 +133,42 @@ _compass_run_single_eval() {
 		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
 	[[ -n "$model" ]] && args+=(--model "$model")
 
-	local response=""
+	# Keep a failed call's reason. It used to go to /dev/null, so the block
+	# could only say the evaluator failed. Logged out, the CLI prints "Not
+	# logged in · Please run /login" on stdout and exits 1, so a failure reads
+	# stderr first and then its own output.
+	local err_file="${output_file}.err"
+	local response="" rc=0
 	if command -v timeout >/dev/null 2>&1; then
-		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 timeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 timeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
 	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 gtimeout "$timeout_secs" claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 gtimeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
 	else
-		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 claude "${args[@]}" <"$prompt_file" 2>/dev/null) || response=""
+		response=$(COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
+	fi
+	local failed_output=""
+	if [[ "$rc" -ne 0 ]]; then
+		failed_output="$response"
+		response=""
 	fi
 
 	rm -f "$prompt_file" 2>/dev/null || true
 
 	if [[ -z "$response" ]]; then
-		printf '{"error":"empty_response"}' > "$output_file"
+		local detail
+		if [[ "$rc" -eq 124 ]]; then
+			detail="timed out after ${timeout_secs}s"
+		else
+			detail=$( { cat "$err_file" 2>/dev/null; printf '%s\n' "$failed_output"; } \
+				| grep -m1 -v '^[[:space:]]*$' | cut -c1-200)
+			[[ -n "$detail" ]] || detail="no output (exit ${rc})"
+		fi
+		jq -cn --arg d "$detail" '{error:"empty_response", detail:$d}' > "$output_file" 2>/dev/null \
+			|| printf '{"error":"empty_response"}' > "$output_file"
+		rm -f "$err_file" 2>/dev/null || true
 		return 1
 	fi
+	rm -f "$err_file" 2>/dev/null || true
 
 	local clean
 	clean=$(_compass_first_object "$(_compass_strip_fences "$response")")
@@ -316,11 +344,15 @@ compass_evaluate() {
 
 	# Aggregate valid scores.
 	local scores=() concerns=() rationales=()
+	local detail=""
 	for (( i=0; i<n_samples; i++ )); do
 		local out_file="${tmp_dir}/sample_${i}.json"
 		[[ -f "$out_file" ]] || continue
 		local content
 		content=$(cat "$out_file" 2>/dev/null) || continue
+		# The first failed sample's reason stands for the batch: they share a
+		# binary, an account and a prompt, so they fail the same way.
+		[[ -n "$detail" ]] || detail=$(printf '%s' "$content" | jq -r '.detail // empty' 2>/dev/null) || detail=""
 		local score concern rationale
 		score=$(printf '%s' "$content" | jq -r '.score // empty' 2>/dev/null) || score=""
 		# Re-validated here, not just where the sample was written: this is the
@@ -349,10 +381,12 @@ compass_evaluate() {
 		jq -n \
 			--argjson valid_count "$valid_count" \
 			--argjson min_valid "$min_valid" \
+			--arg detail "$detail" \
 			'{decision: "error", confidence: null, stddev: null,
 			  primary_concern: "none", rationale: "insufficient valid samples",
 			  sample_count: $valid_count, min_valid_samples: $min_valid,
-			  error: "insufficient_valid_samples"}' 2>/dev/null \
+			  error: "insufficient_valid_samples"}
+			 + (if $detail == "" then {} else {detail: $detail} end)' 2>/dev/null \
 			|| printf '{"decision":"error","error":"insufficient_valid_samples"}'
 		return 2
 	fi

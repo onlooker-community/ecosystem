@@ -183,7 +183,7 @@ All events land in `~/.onlooker/logs/onlooker-events.jsonl` and are validated ag
 ## Requirements
 
 - The `ecosystem` plugin installed (for `~/.onlooker/` substrate).
-- `claude` CLI on `PATH` (the Stop hook shells out to `claude -p` for its advisory pass).
+- The `claude` CLI (the Stop hook shells out to `claude -p` for its advisory pass). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission (the ecosystem plugin already requires this).
 

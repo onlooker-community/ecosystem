@@ -100,5 +100,5 @@ Two layers ensure artifacts from one repo never surface in another:
 ## Requirements
 
 - The `ecosystem` plugin installed (for `~/.onlooker/` substrate).
-- `claude` CLI on `PATH` for extraction.
+- The `claude` CLI for extraction. It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.

@@ -96,7 +96,7 @@ Corroborated claims are counted in the summary rather than emitted individually 
 
 - The `ecosystem` plugin installed (for the `~/.onlooker/` substrate and canonical event emission).
 - A release of `@onlooker-community/schema` that includes the `assayer.*` event types (the emitter validates every envelope against the installed schema; older versions reject `assayer.*`).
-- `claude` CLI on `PATH` (the hook shells out to `claude -p` for the extraction pass).
+- The `claude` CLI (the hook shells out to `claude -p` for the extraction pass). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission.
 - `python3` for millisecond timestamps (standard on macOS and most Linux distributions).
