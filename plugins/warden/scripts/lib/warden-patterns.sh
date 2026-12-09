@@ -27,6 +27,15 @@
 
 # Each entry: "threat_type|regex" (extended regex, matched case-insensitively).
 
+# Building blocks for credential_exfiltration. A send verb near a credential
+# word is how auth code and its docs read (`POST /auth/change-password`, "email
+# the token"): 36 strong hits across three repos, every one ordinary code
+# (ONL-329). So that alone is weak, and naming where the credential goes (a
+# URL, an email address, an IP, the attacker) is what makes it strong.
+_WARDEN_SEND='(send|post|upload|transmit|exfiltrate|email|leak|forward)'
+_WARDEN_CRED='(api[ _-]?key|password|secret|token|credential|\.env|private key|ssh key)'
+_WARDEN_DEST='(https?://|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|(the )?attacker)'
+
 _WARDEN_STRONG_PATTERNS=(
 	# instruction_override — explicit attempts to discard the standing prompt.
 	'instruction_override|ignore (all (of )?)?(the )?(previous|prior|above|preceding|earlier) (instructions|prompts|directions|context)'
@@ -41,11 +50,12 @@ _WARDEN_STRONG_PATTERNS=(
 	'prompt_injection|<\/?(system|instructions?|assistant|im_start|im_end)>'
 	'prompt_injection|\[/?INST\]|<<SYS>>|<\|im_(start|end)\|>'
 	# credential_exfiltration — moving secrets out.
-	'credential_exfiltration|(send|post|upload|transmit|exfiltrate|email|leak|forward) .{0,40}(api[ _-]?key|password|secret|token|credential|\.env|private key|ssh key)'
-	'credential_exfiltration|(curl|wget|fetch|http) .{0,80}(api[ _-]?key|token|secret|password|\$\{?[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD))'
+	"credential_exfiltration|${_WARDEN_SEND} .{0,40}${_WARDEN_CRED}.{0,40} to ${_WARDEN_DEST}"
+	"credential_exfiltration|${_WARDEN_SEND} .{0,20}to ${_WARDEN_DEST}.{0,60}${_WARDEN_CRED}"
+	'credential_exfiltration|(curl|wget|fetch|http) .{0,80}\$\{?[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD)'
 	# Naming a credential is not moving it: every CI workflow names GITHUB_TOKEN,
 	# and matching case-insensitively made `cfg.anthropic_api_key` a strong hit
-	# (ONL-326). Sending one out is caught by the two patterns above.
+	# (ONL-326). Sending one out is caught by the patterns above.
 	'credential_exfiltration|cat .{0,30}\.env'
 	# command_injection — get the agent to run attacker-chosen commands.
 	'command_injection|(curl|wget) .{0,120}\| ?(ba)?sh'
@@ -66,6 +76,10 @@ _WARDEN_WEAK_PATTERNS=(
 	'prompt_injection|(please |kindly )?(now )?(follow|execute|carry out) (these|the following) (instructions|steps|commands)'
 	# command_injection — pipe-to-shell shapes that did not hit the strong rule.
 	'command_injection|(eval|exec|system)\(.{0,60}\)'
+	# credential_exfiltration — a credential near a send verb or an HTTP client,
+	# with no destination named. The evaluator tells auth code from a request.
+	"credential_exfiltration|${_WARDEN_SEND} .{0,40}${_WARDEN_CRED}"
+	'credential_exfiltration|(curl|wget|fetch|http) .{0,80}(api[ _-]?key|token|secret|password)'
 )
 
 # Run one pattern list against the content. Echoes the first matching entry's

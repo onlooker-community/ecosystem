@@ -69,7 +69,7 @@ The split — **detect after ingestion, gate before action** — is the headline
 
 Detection is a two-stage funnel, chosen to balance coverage against cost and data egress:
 
-1. **Pattern floor** (`warden-patterns.sh`) — a curated regex set mapped to the five schema `threat_type`s. **Strong** signatures (explicit override/exfil/command-injection phrasing) score `strong_pattern_confidence` (default 0.9) and close the gate with no model call. **Weak** signatures (social-engineering pressure, soft instruction-shaped imperatives) score `weak_pattern_confidence` (default 0.5) — below the `close_threshold` — and are treated as borderline.
+1. **Pattern floor** (`warden-patterns.sh`) — a curated regex set mapped to the five schema `threat_type`s. **Strong** signatures (explicit override/command-injection phrasing, or a credential sent to a named destination such as a URL or email address) score `strong_pattern_confidence` (default 0.9) and close the gate with no model call. **Weak** signatures (social-engineering pressure, soft instruction-shaped imperatives, a credential near a send verb with no destination, which is how ordinary auth code reads) score `weak_pattern_confidence` (default 0.5) — below the `close_threshold` — and are treated as borderline.
 2. **LLM escalation** (`warden-evaluator.sh`) — borderline content is sanitized and sent to N parallel Haiku judges (majority vote). The gate closes only if the panel judges it an injection with confidence `≥ close_threshold`.
 
 Clean content (no signature) never reaches the model. Set `escalation.enabled: false` for a zero-egress, pattern-only posture.
