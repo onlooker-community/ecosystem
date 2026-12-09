@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.5](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.4...ecosystem-v0.89.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **warden:** let the evaluator judge send verbs near tokens :mag: ([#653](https://github.com/onlooker-community/ecosystem/issues/653)) ([540cd6b](https://github.com/onlooker-community/ecosystem/commit/540cd6b3675cd54b87057da8bae74791c621c82b))
+
 ## [0.89.4](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.3...ecosystem-v0.89.4) (2026-12-07)
 
 
