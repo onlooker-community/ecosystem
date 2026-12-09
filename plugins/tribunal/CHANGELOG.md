@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.2](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.11.1...tribunal-v1.11.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **plugins:** run the session's claude, and say why it failed :mag: ([#655](https://github.com/onlooker-community/ecosystem/issues/655)) ([15c0476](https://github.com/onlooker-community/ecosystem/commit/15c0476ff2c365b3979943d5f894e040f79f1a65))
+
 ## [1.11.1](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.11.0...tribunal-v1.11.1) (2026-12-06)
 
 
