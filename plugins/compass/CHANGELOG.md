@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.9](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.8...compass-v0.10.9) (2026-12-10)
+
+
+### Bug Fixes
+
+* **compass:** cap the evaluator's excerpt as a whole, not per line :scissors: ([#659](https://github.com/onlooker-community/ecosystem/issues/659)) ([faa7fbb](https://github.com/onlooker-community/ecosystem/commit/faa7fbb5c52b4607cac2daf915d7b9dbe78f6b76))
+
 ## [0.10.8](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.7...compass-v0.10.8) (2026-12-09)
 
 
