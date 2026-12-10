@@ -51,15 +51,22 @@ _compass_strip_literal() {
 	printf '%s' "${input//"$needle"/[STRIPPED]}"
 }
 
-# Truncate a string to at most max_chars UTF-8 characters.
+# Truncate a string to at most max_chars characters, and say how many were cut.
+#
+# The cap is on the whole string. It was `cut -c 1-N`, which cuts each LINE to
+# N, so a 58,522-character plan reached the evaluator whole and a one-line
+# command longer than N arrived cut off mid-word, which the evaluator scored as
+# a suspicious command (ONL-333). The note tells it the cut is compass's; the
+# evaluator prompt explains it.
 _compass_truncate() {
 	local input="$1"
 	local max_chars="${2:-0}"
-	if [[ "$max_chars" -le 0 ]]; then
+	if [[ "$max_chars" -le 0 || "${#input}" -le "$max_chars" ]]; then
 		printf '%s' "$input"
 		return
 	fi
-	printf '%s' "$input" | cut -c "1-${max_chars}" 2>/dev/null
+	printf '%s\n[compass cut %d more characters]' \
+		"${input:0:max_chars}" "$(( ${#input} - max_chars ))"
 }
 
 # Full sanitization pipeline. Echoes the sanitized string.
