@@ -63,10 +63,12 @@ setup() {
 	[[ "$out" == *"[STRIPPED]"* ]] || return 1
 	[[ "$out" != *"<prior_assistant_turn>"* ]] || return 1
 
-	# Truncation honors max_chars.
+	# Truncation honors max_chars, and notes the cut (ONL-333).
 	local short
 	short=$(compass_read_prior_turn "$t" 5)
-	[ "${#short}" -le 5 ]
+	[[ "$short" == *$'\n'"[compass cut "*" more characters]" ]] || return 1
+	local kept="${short%%$'\n'*}"
+	[ "${#kept}" -le 5 ]
 }
 
 @test "skips user-role turns when looking for prior assistant turn" {

@@ -58,12 +58,44 @@ setup() {
 	[ "${out}" = "$(printf 'a\tb\ncde')" ]
 }
 
-@test "truncation caps to max_chars" {
+@test "truncation caps to max_chars, and says how much it cut" {
 	run compass_sanitize "0123456789abcdef" 8
-	[ "$output" = "01234567" ]
+	[ "$output" = "$(printf '01234567\n[compass cut 8 more characters]')" ]
 }
 
 @test "max_chars=0 disables truncation" {
 	run compass_sanitize "0123456789abcdef" 0
 	[ "$output" = "0123456789abcdef" ]
+}
+
+# --- ONL-333: the cap is on the whole text, not on each line ------------------
+#
+# It was `cut -c 1-N`, which cuts every line to N. A 58,522-character plan
+# reached the evaluator at 58,521 characters, and a one-line command longer
+# than N arrived cut off with nothing saying so.
+
+@test "multi-line text longer than the cap is capped as a whole" {
+	local input out
+	input=$(for i in $(seq 1 50); do printf 'line %02d of the plan.....\n' "$i"; done)
+	out=$(compass_sanitize "$input" 100)
+	local kept="${out%$'\n'\[compass cut *}"
+	(( ${#kept} == 100 )) || { echo "kept ${#kept} chars"; return 1; }
+	[[ "$out" == *"[compass cut $(( ${#input} - 100 )) more characters]" ]]
+}
+
+@test "text within the cap carries no note" {
+	local input
+	input=$(printf 'first line\nsecond line')
+	run compass_sanitize "$input" 100
+	[ "$output" = "$input" ]
+}
+
+@test "the evaluator prompt explains the note, with or without a prior turn" {
+	# shellcheck disable=SC1091
+	source "${PLUGIN_ROOT}/scripts/lib/compass-evaluator.sh"
+	local p
+	for p in "$(_compass_build_prompt "" "ctx" Write /tmp/a write)" \
+		"$(_compass_build_prompt "prior" "ctx" Write /tmp/a write)"; do
+		[[ "$p" == *"[compass cut N more characters]"* ]] || return 1
+	done
 }

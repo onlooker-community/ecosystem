@@ -125,3 +125,26 @@ setup() {
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 }
+
+@test "a long multi-line write reaches the evaluator capped, with a note (ONL-333)" {
+	# 2026-12-09: a 58,522-character plan reached all five samples whole, and
+	# building the prompt took 110s under bash 3.2.
+	local seen="${BATS_TEST_TMPDIR}/seen-context"
+	compass_evaluate() {
+		printf '%s' "$5" > "$seen"
+		printf '{"decision":"pass","confidence":0.95,"stddev":0.03,"primary_concern":"none","rationale":"stub","sample_count":5}'
+	}
+	local plan
+	plan=$(for i in $(seq 1 2000); do printf 'Step %04d: do the next thing in the plan.\n' "$i"; done)
+
+	run compass_run_gate "Write" "/tmp/plan.md" "write" "$plan" "$SESSION_ID" "" ""
+	[ "$status" -eq 0 ] || return 1
+
+	local max
+	max=$(compass_config_int '.compass.context_chars_max' 600)
+	local got
+	got=$(cat "$seen")
+	[[ "$got" == *"[compass cut "*" more characters]" ]] || return 1
+	local kept="${got%$'\n'\[compass cut *}"
+	(( ${#kept} <= max )) || { echo "evaluator saw ${#kept} chars, cap $max"; return 1; }
+}
