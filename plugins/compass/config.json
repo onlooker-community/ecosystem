@@ -30,7 +30,7 @@
     },
     "max_checks_per_turn": 3,
     "min_context_chars": 80,
-    "context_chars_max": 600,
+    "context_chars_max": 2000,
     "include_file_contents": false,
     "skip_globs": ["**/*.lock", "**/*.sum", "**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**"],
     "error_policy": "closed",
@@ -44,8 +44,8 @@
       "strip_sequences": [
         "<prior_assistant_turn>",
         "</prior_assistant_turn>",
-        "<context_excerpt>",
-        "</context_excerpt>",
+        "<content_being_written>",
+        "</content_being_written>",
         "<tool_input>",
         "</tool_input>",
         "<instructions>",
@@ -60,7 +60,7 @@
     },
     "data_egress": {
       "include_file_contents": false,
-      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and context excerpt (<=600 chars) are sent. File contents are never sent. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
+      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and the first context_chars_max characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) are sent. The rest of the file is never sent. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
     },
     "intervention": {
       "recheck_limit": 1

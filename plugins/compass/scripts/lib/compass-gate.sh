@@ -474,9 +474,12 @@ compass_run_gate() {
 	fi
 
 	# ---- Sanitize context excerpt ------------------------------------
+	# 2000, from 600: a third of one session's 572 Edits ran past 600, and the
+	# evaluator scored the cut as a broken write, note or no note. Replayed at
+	# 2000, two long Edits that scored 0.0-0.2 at 600 scored 0.9-0.95 (ONL-334).
 	local context_chars_max
 	context_chars_max=$(compass_config_get '.compass.context_chars_max')
-	context_chars_max="${context_chars_max:-600}"
+	context_chars_max="${context_chars_max:-2000}"
 	local sanitized_context
 	sanitized_context=$(compass_sanitize "$context" "$context_chars_max")
 

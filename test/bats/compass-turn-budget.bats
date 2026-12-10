@@ -70,6 +70,14 @@ _user_line() {
 		>> "$TRANSCRIPT"
 }
 
+# A subagent's report, handed back as a user-role line with text.
+_handback_line() {
+	jq -cn --arg t "$1" --arg u "uuid-h-$2" \
+		'{uuid:$u,type:"user",isMeta:true,origin:{kind:"peer",from:"a06be84b"},
+		  message:{role:"user",content:[{type:"text",text:$t}]}}' \
+		>> "$TRANSCRIPT"
+}
+
 _eval_count() { wc -l < "$EVAL_TALLY" | tr -d ' '; }
 
 # Run one write, naming a distinct file each time to dodge the cooldown.
@@ -119,6 +127,24 @@ _write() {
 
 	# The assistant speaks again, but the human has not — still one turn.
 	_assistant_line "Continuing with the next file." 2
+
+	_write d
+
+	[ "$(_eval_count)" -eq 3 ]
+}
+
+@test "a subagent's report mid-turn does not restore the budget (ONL-334)" {
+	_user_line "please refactor the parser" 1
+	_assistant_line "Dispatching an implementer per file." 1
+
+	_write a
+	_write b
+	_write c
+
+	# A report handed back is a new user-role line with its own uuid, but the
+	# person has not spoken.
+	_handback_line "Status: DONE. Refactored parser/expr.ts." 1
+	_assistant_line "Next file." 2
 
 	_write d
 

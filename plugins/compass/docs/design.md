@@ -109,9 +109,9 @@ The skip pattern is controlled by `skip_patterns.reply_to_question.enabled` (def
 
 Applied to all evaluator-bound fields before interpolation:
 
-1. **XML delimiter stripping.** Occurrences of any evaluator prompt tag (`<prior_assistant_turn>`, `</prior_assistant_turn>`, `<context_excerpt>`, `</context_excerpt>`, `<tool_input>`, `</tool_input>`, `<instructions>`, `</instructions>`) in user-supplied content are replaced with `[STRIPPED]`. Prevents prompt injection via crafted file names, content, or conversation text.
+1. **XML delimiter stripping.** Occurrences of any evaluator prompt tag (`<prior_assistant_turn>`, `</prior_assistant_turn>`, `<content_being_written>`, `</content_being_written>`, `<tool_input>`, `</tool_input>`, `<instructions>`, `</instructions>`) in user-supplied content are replaced with `[STRIPPED]`. Prevents prompt injection via crafted file names, content, or conversation text.
 2. **Control-character removal.** All ASCII control characters (0x00–0x1F, 0x7F) except `\t` and `\n` are removed. Null bytes removed unconditionally.
-3. **Truncation.** `prior_assistant_turn` truncated to `prior_turn_chars_max` (default: 800). `context_excerpt` truncated to `context_chars_max` (default: 600). `file_content` (when `include_file_contents: true`) truncated to 4000 chars retaining first 2000 and last 2000.
+3. **Truncation.** `prior_assistant_turn` truncated to `prior_turn_chars_max` (default: 800). `content_being_written` truncated to `context_chars_max` (default: 2000, from 600 in ONL-334). `file_content` (when `include_file_contents: true`) truncated to 4000 chars retaining first 2000 and last 2000.
 
 ### Evaluator Design
 
@@ -119,9 +119,11 @@ Applied to all evaluator-bound fields before interpolation:
 
 **Noise floor.** At N=5 with temperature 0.3, unambiguous tasks produce scores in the ~0.62–0.65 range due to model variance. The `confidence_threshold` default is **0.65** — at the top of the noise floor — so borderline-unambiguous tasks (scoring 0.62–0.64) may still trigger intervention. This is an intentional trade-off: the cost of one clarifying prompt is lower than the cost of a misaligned write. Users who find too many false positives should run `compass calibrate` and raise the threshold rather than lowering it blindly.
 
-**Dual signal.** Compass blocks when `confidence < confidence_threshold` OR `stddev(scores) > stddev_threshold` (default: 0.20). High standard deviation means the evaluators disagree — itself a reliable ambiguity signal independent of the mean.
+**Dual signal.** Compass blocks when `confidence < confidence_threshold` OR `stddev(scores) > stddev_threshold` (default: 0.20). High standard deviation means the evaluators disagree — itself a reliable ambiguity signal independent of the mean. With four or more valid samples, the one farthest from the median is set aside before either is computed: one sample against four is an outlier, not a split, and blocked a write whose other samples all scored 0.95 (ONL-334).
 
-**Evaluator prompt.** The prompt uses a structured pair: the prior assistant turn and the current context are separate XML-delimited slots. The convergence question is phrased to operate on the pair, not on the context alone:
+**Where the evaluators run.** Each call starts in an empty directory. The nested `claude` names its working directory in its own system prompt, and run from the session's repo it scored a write to another repo 0.2 for that reason alone (ONL-334).
+
+**Evaluator prompt.** The prompt uses a structured pair: the prior assistant turn and what the tool call will write are separate XML-delimited slots. The second was once labeled `<context_excerpt>`, and the model, looking for the write's content, reported it missing. The convergence question is phrased to operate on the pair, not on the write alone:
 
 ```
 You are evaluating whether a pending write operation has sufficient intent clarity.
@@ -145,7 +147,7 @@ same interpretation of what this write is trying to accomplish?
 
 <prior_assistant_turn>{{PRIOR_ASSISTANT_TURN}}</prior_assistant_turn>
 
-<context_excerpt>{{CONTEXT_EXCERPT}}</context_excerpt>
+<content_being_written>{{CONTEXT_EXCERPT}}</content_being_written>
 
 <tool_input>
 tool: {{TOOL_NAME}}
@@ -154,7 +156,7 @@ operation: {{OPERATION_TYPE}}
 </tool_input>
 ```
 
-When `prior_assistant_turn` is empty (first message in session or transcript unavailable), the `<prior_assistant_turn>` slot is omitted from the prompt and the convergence question is phrased without it: "Would two independent readers converge on the same interpretation of this write, given only the context below?"
+When `prior_assistant_turn` is empty (first message in session or transcript unavailable), the `<prior_assistant_turn>` slot is omitted from the prompt and the convergence question is phrased without it: "Would two independent readers converge on the same interpretation of this write, given only what is below?"
 
 ---
 
@@ -234,7 +236,7 @@ The re-check is capped at one per intervention. After one re-check, the three pa
     },
     "max_checks_per_turn": 3,
     "min_context_chars": 80,
-    "context_chars_max": 600,
+    "context_chars_max": 2000,
     "skip_globs": [
       "**/*.lock",
       "**/*.sum",
@@ -253,7 +255,7 @@ The re-check is capped at one per intervention. After one re-check, the three pa
     "sanitization": {
       "strip_sequences": [
         "<prior_assistant_turn>", "</prior_assistant_turn>",
-        "<context_excerpt>", "</context_excerpt>",
+        "<content_being_written>", "</content_being_written>",
         "<tool_input>", "</tool_input>",
         "<instructions>", "</instructions>",
         "<|", "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
@@ -262,7 +264,7 @@ The re-check is capped at one per intervention. After one re-check, the three pa
     },
     "data_egress": {
       "include_file_contents": false,
-      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and context excerpt (≤600 chars) are sent. File contents are never sent. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
+      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and the first context_chars_max characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) are sent. The rest of the file is never sent. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
     },
     "intervention": {
       "recheck_limit": 1
@@ -286,7 +288,7 @@ Every time the evaluation pipeline runs, Compass sends content to the `evaluator
 | operation type | yes | yes |
 | bash command string | yes (command only, not stdin) | yes |
 | prior assistant turn (≤800 chars) | yes | yes |
-| context excerpt (≤600 chars) | yes | yes |
+| what is being written (≤`context_chars_max`, default 2000 chars) | yes | yes |
 | session_id | yes (request metadata) | yes (request metadata) |
 | file content | no | yes |
 
