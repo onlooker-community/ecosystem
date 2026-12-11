@@ -48,6 +48,57 @@ export function nextSequence(onlookerDir) {
   return current;
 }
 
+// The schema's plugin_version (event.v1.json): 1 to 64 letters, digits, '.',
+// '+' or '-'. Inlined for the same zero-dependency reason as the constants
+// above.
+const PLUGIN_VERSION = /^(?=.{1,64}$)[0-9A-Za-z.+-]+$/;
+
+// Manifests read so far, by plugin root. A hook process emits for one plugin,
+// so in practice this is one read per process; keyed by root rather than held
+// as one value so tests can point at several roots in one run. A failed read
+// is cached as null, so a broken manifest costs one read, not one per event.
+const manifests = new Map();
+
+function manifestAt(root) {
+  if (!manifests.has(root)) {
+    let manifest = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
+      if (
+        typeof parsed?.name === 'string' &&
+        typeof parsed.version === 'string' &&
+        PLUGIN_VERSION.test(parsed.version)
+      ) {
+        manifest = { name: parsed.name, version: parsed.version };
+      }
+    } catch {
+      // Missing or unreadable: no version, and the event goes out anyway.
+    }
+    manifests.set(root, manifest);
+  }
+  return manifests.get(root);
+}
+
+/**
+ * The version of `plugin` that is running, or undefined (ONL-331).
+ *
+ * Read from CLAUDE_PLUGIN_ROOT, not from this file's own location: plugins
+ * run the newest cached ecosystem's copy of this emitter (see
+ * curator-emit.sh), so where this file sits says nothing about who called it.
+ * Claude Code sets CLAUDE_PLUGIN_ROOT to the hook's own plugin, and a child
+ * process inherits it.
+ *
+ * Only when the manifest's name is the event's plugin. Ecosystem's own hooks
+ * emit as "onlooker" from a root named "ecosystem"; stamping ecosystem's
+ * version on those would attribute it to a plugin that never had one.
+ */
+function pluginVersionFor(plugin) {
+  const root = process.env.CLAUDE_PLUGIN_ROOT;
+  if (!root) return undefined;
+  const manifest = manifestAt(root);
+  return manifest?.name === plugin ? manifest.version : undefined;
+}
+
 export function buildCanonicalEvent({
   onlookerDir,
   runtime = 'claude-code',
@@ -80,6 +131,8 @@ export function buildCanonicalEvent({
   if (adapter_id !== undefined) event.adapter_id = adapter_id;
   if (cost_usd !== undefined) event.cost_usd = cost_usd;
   if (token_count !== undefined) event.token_count = token_count;
+  const plugin_version = pluginVersionFor(plugin);
+  if (plugin_version !== undefined) event.plugin_version = plugin_version;
   // Both or neither, and the conjunction is what enforces it. An empty string
   // is what onlooker_project_resolve exports when it cannot derive a key, and
   // the envelope pattern is ^[0-9a-f]{12}$ — so emitting "" would fail
