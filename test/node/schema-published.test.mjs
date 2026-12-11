@@ -15,13 +15,23 @@ import { buildCanonicalEvent } from '../../scripts/lib/onlooker-event.mjs';
 // against. Schema drift that would silently pass at runtime is caught here.
 //
 // Network-resilient: when the published endpoint is unreachable (offline dev,
-// CI without egress) the test skips rather than failing red.
+// CI without egress) the test skips rather than failing red. A server that
+// answers with an HTTP error is not unreachable: it is a broken deploy, and the
+// test fails. Skipping on a 404 hid a schema.onlooker.dev outage (ONL-336).
 
 const addFormats = _addFormats.default ?? _addFormats;
 const BASE = 'https://schema.onlooker.dev/schemas';
 
+/** The request never got a response: no network, DNS failure, or timeout. */
+class Unreachable extends Error {}
+
 async function fetchJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  let res;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  } catch (err) {
+    throw new Unreachable(`${url}: ${err.cause?.message ?? err.message}`);
+  }
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res.json();
 }
@@ -53,6 +63,7 @@ test('emitter output conforms to the published schemas at schema.onlooker.dev', 
       payloadDocs.set(file, await fetchJson(`${BASE}/payload/${file}`));
     }
   } catch (err) {
+    if (!(err instanceof Unreachable)) throw err;
     t.skip(`published schemas unreachable (${err.message}); skipping live-contract check`);
     return;
   }
