@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.10](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.9...scribe-v0.11.10) (2026-12-11)
+
+
+### Bug Fixes
+
+* **scribe:** read the whole transcript before capping it :scroll: ([#663](https://github.com/onlooker-community/ecosystem/issues/663)) ([a3e864a](https://github.com/onlooker-community/ecosystem/commit/a3e864adedb524572163b2d6ec0420e70f529a1d))
+
 ## [0.11.9](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.8...scribe-v0.11.9) (2026-12-09)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.90.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.8...ecosystem-v0.90.0) (2026-12-11)
+
+
+### Features
+
+* **emitter:** stamp each event with the plugin version that sent it :label: ([#666](https://github.com/onlooker-community/ecosystem/issues/666)) ([901b3f1](https://github.com/onlooker-community/ecosystem/commit/901b3f1f907a0ab460aa934352528d45a62a6c72))
+
+
+### Bug Fixes
+
+* **scribe:** read the whole transcript before capping it :scroll: ([#663](https://github.com/onlooker-community/ecosystem/issues/663)) ([a3e864a](https://github.com/onlooker-community/ecosystem/commit/a3e864adedb524572163b2d6ec0420e70f529a1d))
+
 ## [0.89.8](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.7...ecosystem-v0.89.8) (2026-12-11)
 
 
