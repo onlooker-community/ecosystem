@@ -86,9 +86,17 @@ scribe_extract_intent() {
 
 	[[ -f "$transcript_path" ]] || return 1
 
+	# Read it all, then cap it here. This was `jq … | head -c $cap` with an
+	# `|| transcript_content=""` fallback: once head had its fill it exited, jq
+	# died on the closed pipe, and under the hooks' pipefail the fallback threw
+	# the whole read away. Every session with more text than the cap failed as
+	# extraction_failed with no message, 2,402 times in the live log (ONL-335).
+	# -R with `fromjson? // empty` skips a torn line, as scribe_count_turns
+	# does, rather than letting it end the read.
 	local transcript_content
-	transcript_content=$(jq -r '
-		select(.type == "user" or .type == "assistant") |
+	transcript_content=$(jq -R -r '
+		fromjson? // empty
+		| select(.type == "user" or .type == "assistant") |
 		if .type == "user" then
 			"[User]\n" + (
 				if (.message.content | type) == "array" then
@@ -106,9 +114,13 @@ scribe_extract_intent() {
 				end
 			)
 		else empty end
-	' "$transcript_path" 2>/dev/null | head -c "$transcript_chars_max") || transcript_content=""
+	' "$transcript_path" 2>/dev/null) || true
+	transcript_content="${transcript_content:0:transcript_chars_max}"
 
-	[[ -z "$transcript_content" ]] && return 1
+	if [[ -z "$transcript_content" ]]; then
+		printf 'scribe_extract_intent: no user or assistant text in %s\n' "$transcript_path" >&2
+		return 1
+	fi
 
 	local prompt_file
 	prompt_file=$(mktemp -t scribe-extract.XXXXXX 2>/dev/null) || prompt_file="/tmp/scribe-extract.$$"

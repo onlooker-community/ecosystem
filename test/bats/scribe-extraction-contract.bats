@@ -117,6 +117,92 @@ STUB
 }
 
 # ---------------------------------------------------------------------------
+# Reading the transcript (ONL-335)
+# ---------------------------------------------------------------------------
+#
+# The transcript was read through `jq … | head -c $transcript_chars_max`. Once
+# head has its fill it exits, jq dies writing to the closed pipe, and under the
+# hooks' pipefail the `|| transcript_content=""` fallback threw the whole read
+# away. Every session with more text than the cap failed silently as
+# extraction_failed: 2,402 of them in the live log. bats runs without pipefail,
+# so these drive the function through a script that sets it as the hooks do.
+# The text has to outgrow a pipe buffer (64KB), or jq finishes writing before
+# head closes the pipe and the defect never shows.
+
+# Run scribe_extract_intent under the hooks' shell options. The stub records
+# the prompt it was handed.
+_extract_under_pipefail() {
+  local transcript="$1" cap="$2"
+  cat > "${STUB_BIN}/claude" <<'STUB'
+#!/usr/bin/env bash
+cat > "$PROMPT_LOG"
+printf '%s' '{"problem":"p","decisions":[],"tradeoffs":[],"constraints":[],"out_of_scope":[],"summary":"s"}'
+STUB
+  chmod +x "${STUB_BIN}/claude"
+  cat > "${BATS_TEST_TMPDIR}/drive.sh" <<'DRV'
+#!/usr/bin/env bash
+set -uo pipefail
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/scribe-config.sh"
+source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/scribe-extract.sh"
+scribe_extract_intent "$1" "m" 60 2048 0.3 "$2"
+DRV
+  PROMPT_LOG="${BATS_TEST_TMPDIR}/prompt" PATH="${STUB_BIN}:${PATH}" \
+    run bash "${BATS_TEST_TMPDIR}/drive.sh" "$transcript" "$cap"
+}
+
+# The text between the prompt's <session_transcript> tags.
+_transcript_sent() {
+  sed -n '/^<session_transcript>$/,/^<\/session_transcript>$/p' "${BATS_TEST_TMPDIR}/prompt" \
+    | sed '1d;$d'
+}
+
+@test "a transcript with more text than the cap is read, and capped" {
+  local f="${BATS_TEST_TMPDIR}/long.jsonl" i line
+  line=$(printf 'a%.0s' {1..200})
+  : > "$f"
+  for ((i = 0; i < 600; i++)); do
+    printf '{"type":"user","message":{"role":"user","content":"q%d %s"}}\n' "$i" "$line" >> "$f"
+    printf '{"type":"assistant","message":{"role":"assistant","content":"a%d %s"}}\n' "$i" "$line" >> "$f"
+  done
+
+  _extract_under_pipefail "$f" 40000
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+
+  local sent
+  sent=$(_transcript_sent)
+  [[ "$sent" == "[User]"$'\n'"q0 "* ]] || return 1
+  (( ${#sent} <= 40000 && ${#sent} >= 39000 )) || { echo "sent ${#sent} chars"; return 1; }
+}
+
+@test "a torn last line does not cost the rest of the transcript" {
+  # A session's transcript is still being written when Stop fires.
+  local f="${BATS_TEST_TMPDIR}/torn.jsonl"
+  _transcript "$f" 4
+  printf '%s' '{"type":"assistant","message":{"role":"assis' >> "$f"
+
+  _extract_under_pipefail "$f" 40000
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+
+  local sent
+  sent=$(_transcript_sent)
+  [[ "$sent" == *"answer 3"* ]]
+}
+
+@test "a transcript with no conversation says why it was not read" {
+  # A summary line and a line torn mid-write: neither is a user or assistant
+  # turn, and the torn one must be skipped rather than end the read.
+  local f="${BATS_TEST_TMPDIR}/none.jsonl"
+  printf '%s\n' \
+    '{"type":"summary","summary":"x"}' \
+    '{"type":"user","message":{"role":"us' \
+    > "$f"
+
+  _extract_under_pipefail "$f" 40000
+  [ "$status" -ne 0 ] || return 1
+  [[ "$output" == *"no user or assistant text"* ]]
+}
+
+# ---------------------------------------------------------------------------
 # Per-line cost
 # ---------------------------------------------------------------------------
 
