@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.8](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.7...ecosystem-v0.89.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* **compass:** let the evaluator see the write it is judging :eyeglasses: ([#661](https://github.com/onlooker-community/ecosystem/issues/661)) ([d244050](https://github.com/onlooker-community/ecosystem/commit/d2440507aaafb45635e7b2e22cb66f3d5ed8d26e))
+
 ## [0.89.7](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.6...ecosystem-v0.89.7) (2026-12-10)
 
 
