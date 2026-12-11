@@ -31,9 +31,9 @@ setup() {
 
 @test "all four pair-slot delimiters are stripped" {
 	local out
-	out=$(compass_sanitize "<context_excerpt>x</context_excerpt><tool_input>y</tool_input>" 240)
-	[[ "$out" != *"<context_excerpt>"* ]] || return 1
-	[[ "$out" != *"</context_excerpt>"* ]] || return 1
+	out=$(compass_sanitize "<content_being_written>x</content_being_written><tool_input>y</tool_input>" 240)
+	[[ "$out" != *"<content_being_written>"* ]] || return 1
+	[[ "$out" != *"</content_being_written>"* ]] || return 1
 	[[ "$out" != *"<tool_input>"* ]] || return 1
 	[[ "$out" != *"</tool_input>"* ]]
 }

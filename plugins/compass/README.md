@@ -25,12 +25,12 @@ Trigger Gate → Transcript Reader → Symbolic Skip Layer → Sanitizer → N=5
 2. **Transcript reader** — resolves the prior assistant turn from `transcript_path` in the hook JSON payload (the same field `tribunal-stop-gate.sh` reads). Always reads one turn back — already committed before `PreToolUse` fires, so there is no timing-skew risk. When `transcript_path` is absent or unreadable, the pipeline proceeds with an empty prior turn.
 3. **Symbolic skip layer** — short-circuits to a pass without an LLM call when the prior turn is an enumerated question and the current context is a clean option reference (a number, an ordinal phrase, or a short affirmation with no qualifier clause). Controlled by `skip_patterns.reply_to_question.enabled` (default `true`).
 4. **Sanitizer** — strips evaluator prompt tags, control characters, and null bytes from all evaluator-bound fields, then truncates them, before any content leaves the machine.
-5. **N=5 evaluators** — launches `evaluator.n` parallel Haiku calls with a structured prompt that places `<prior_assistant_turn>` and `<context_excerpt>` in separate XML-delimited slots. The convergence question is: *"Given the prior assistant turn as context, would two independent readers converge on the same interpretation of this write?"*
+5. **N=5 evaluators** — launches `evaluator.n` parallel Haiku calls with a structured prompt that places `<prior_assistant_turn>` and `<content_being_written>` (the file content, the edit, or the command) in separate XML-delimited slots. The convergence question is: *"Given the prior assistant turn as context, would two independent readers converge on the same interpretation of this write?"* The calls run from an empty directory, because the nested `claude` names its working directory in its own system prompt and judged write paths against it.
 6. **Gate** — aggregates the sample scores into a mean and standard deviation and applies the blocking rule.
 
 ### Blocking rule
 
-Compass blocks the write when **`confidence < confidence_threshold` OR `stddev > stddev_threshold`** (defaults `0.65` and `0.20`). The standard-deviation signal is independent of the mean — when the evaluators disagree, that disagreement is itself a reliable ambiguity signal. A blocked write surfaces the triggering file and tool, the mean score, the standard deviation, the most common concern, the evaluator rationale, and three resolution paths: type `compass: proceed` to override, provide more context for a single re-check, or type `compass: cancel` to abandon the write.
+Compass blocks the write when **`confidence < confidence_threshold` OR `stddev > stddev_threshold`** (defaults `0.65` and `0.20`). The standard-deviation signal is independent of the mean — when the evaluators disagree, that disagreement is itself a reliable ambiguity signal. With four or more valid samples, the one farthest from the median is set aside first, so one sample against four does not block, and two against three still does. A blocked write surfaces the triggering file and tool, the mean score, the standard deviation, the most common concern, the evaluator rationale, and three resolution paths: type `compass: proceed` to override, provide more context for a single re-check, or type `compass: cancel` to abandon the write.
 
 ### Error handling
 
@@ -78,7 +78,7 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
     },
     "max_checks_per_turn": 3,
     "min_context_chars": 80,
-    "context_chars_max": 600,
+    "context_chars_max": 2000,
     "include_file_contents": false,
     "skip_globs": ["**/*.lock", "**/*.sum", "**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**"],
     "error_policy": "closed",
@@ -104,14 +104,14 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `evaluator.sample_timeout_seconds` | `8` | Per-sample watchdog. Samples not returned within this window are killed and excluded. |
 | `evaluator.min_valid_samples` | `3` | Minimum number of samples that must return valid JSON. Below this, the `error_policy` is applied. |
 | `confidence_threshold` | `0.65` | Mean score below which the write is blocked. Set at the top of the noise floor; raise after running calibration rather than lowering blindly. |
-| `stddev_threshold` | `0.2` | Sample standard deviation above which the write is blocked, independent of the mean. |
+| `stddev_threshold` | `0.2` | Sample standard deviation above which the write is blocked, independent of the mean. Measured after the one outlier is set aside, when there are four or more samples. |
 | `cooldown.seconds` | `120` | A write whose path shares a parent directory and filename stem with a recent successful write is skipped within this window. |
 | `cooldown.identity_match` | `dir_plus_stem` | Cooldown identity strategy. Stem comparison strips only the final extension; the cooldown does not carry across a rename. |
 | `transcript.prior_turn_chars_max` | `800` | Maximum characters of the prior assistant turn fed into the evaluator. Set to `0` to omit the prior turn for near-zero egress. |
 | `skip_patterns.reply_to_question.enabled` | `true` | Enables the symbolic skip layer. When disabled, every write that passes the trigger gate reaches the LLM evaluator. |
 | `max_checks_per_turn` | `3` | Per-turn evaluation budget. Writes beyond this skip with reason `turn_budget_exhausted`. |
 | `min_context_chars` | `80` | Minimum sanitized context length. Shorter context skips with reason `insufficient_context`. |
-| `context_chars_max` | `600` | Maximum characters of context sent to the evaluator. Set to `0` for near-zero egress. |
+| `context_chars_max` | `2000` | Maximum characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) sent to the evaluator. At 600, the evaluator read the cut as a broken write and blocked a third of long Edits. Set to `0` for near-zero egress. |
 | `include_file_contents` | `false` | When `false`, file contents are never sent to the evaluator — only tool name, file path, operation type, prior turn excerpt, and context excerpt. |
 | `skip_globs` | lock/sum/`node_modules`/`.git`/`dist`/`build` patterns | Paths matching any glob skip evaluation entirely. |
 | `error_policy` | `"closed"` | `closed` blocks on evaluator failure; `open` passes the write through. Either way the gate emits `compass.check.errored`, with `blocked` saying which. |
@@ -124,7 +124,7 @@ The plugin's `config.json` is the source of truth for available knobs.
 
 ### Data egress
 
-Every evaluation sends content to the `evaluator.model` API endpoint. With `include_file_contents: false` (the default), Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the context excerpt — never file contents. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
+Every evaluation sends content to the `evaluator.model` API endpoint. With `include_file_contents: false` (the default), Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the first `context_chars_max` characters of what is being written. For a Write that is the start of the new file's content, and for an Edit the old and new text; the rest of the file is never sent. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
 
 ## Storage layout
 

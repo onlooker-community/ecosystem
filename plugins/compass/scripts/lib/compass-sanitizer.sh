@@ -19,8 +19,8 @@
 _COMPASS_STRIP_SEQUENCES=(
 	"<prior_assistant_turn>"
 	"</prior_assistant_turn>"
-	"<context_excerpt>"
-	"</context_excerpt>"
+	"<content_being_written>"
+	"</content_being_written>"
 	"<tool_input>"
 	"</tool_input>"
 	"<instructions>"

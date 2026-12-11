@@ -44,6 +44,18 @@ _compass_transcript_role() {
 		| jq -r '(.role // .message.role // .type // empty)' 2>/dev/null
 }
 
+# Succeed when a user-role line is something the person typed. Claude Code also
+# writes skill bodies (isMeta) and subagent reports handed back (isMeta, with
+# origin.kind "peer") as user-role lines with text. Taken for the person, a
+# subagent's report could say `compass: proceed` and override a block, and
+# every hand-back reset the turn budget (ONL-334). Older transcripts carry no
+# origin, so a line without one counts unless it is isMeta.
+_compass_transcript_is_human() {
+	printf '%s' "$1" \
+		| jq -e '(.isMeta != true) and ((.origin.kind // "human") == "human")' \
+			>/dev/null 2>&1
+}
+
 # Walk a JSONL transcript file backwards to find the most recent assistant
 # turn with non-empty text. Avoids loading the entire file into memory by
 # streaming with `tac` when available; falls back to `tail -r` on BSD.
@@ -53,10 +65,11 @@ _compass_transcript_role() {
 #   $2 — role to match ("assistant" | "user"); default assistant
 #   $3 — what to echo: "text" (default) or "line"
 #
-# The non-empty-text requirement is what makes the user role mean "the last
-# thing the human said". Tool results are user-role lines too, but they carry
-# tool_result blocks rather than text, so _compass_transcript_extract_text
-# yields nothing for them and they are passed over.
+# The non-empty-text requirement is half of what makes the user role mean "the
+# last thing the human said". Tool results are user-role lines too, but they
+# carry tool_result blocks rather than text, so _compass_transcript_extract_text
+# yields nothing for them and they are passed over. The other half is
+# _compass_transcript_is_human.
 _compass_transcript_find_last() {
 	local path="$1"
 	local want_role="${2:-assistant}"
@@ -76,6 +89,7 @@ _compass_transcript_find_last() {
 			[[ -z "$line" ]] && continue
 			role=$(_compass_transcript_role "$line") || continue
 			[[ "$role" == "$want_role" ]] || continue
+			[[ "$want_role" != "user" ]] || _compass_transcript_is_human "$line" || continue
 			content=$(_compass_transcript_extract_text "$line") || continue
 			[[ -n "$content" ]] || continue
 			if [[ "$emit" == "line" ]]; then
@@ -92,6 +106,7 @@ _compass_transcript_find_last() {
 			[[ -z "$line" ]] && continue
 			role=$(_compass_transcript_role "$line") || continue
 			[[ "$role" == "$want_role" ]] || continue
+			[[ "$want_role" != "user" ]] || _compass_transcript_is_human "$line" || continue
 			content=$(_compass_transcript_extract_text "$line") || continue
 			[[ -n "$content" ]] && { found="$content"; found_line="$line"; }
 		done < "$path"

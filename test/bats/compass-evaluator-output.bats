@@ -54,9 +54,11 @@ setup() {
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$STUB_BIN"
 	# Emits whatever the test puts in STUB_SCORE / STUB_CONCERN, so each case
-	# controls exactly what the "model" returned. STUB_RAW replaces the reply
-	# outright, and STUB_LOG records how the nested call was started, one file
-	# per sample so the parallel samples' lines cannot interleave.
+	# controls exactly what the "model" returned. STUB_SCORES gives each sample
+	# its own score instead: the samples run in parallel, so each claims the
+	# next index with mkdir, which only one of them can win. STUB_RAW replaces
+	# the reply outright, and STUB_LOG records how the nested call was started,
+	# one file per sample so the parallel samples' lines cannot interleave.
 	cat > "${STUB_BIN}/claude" <<-'STUB'
 		#!/usr/bin/env bash
 		prompt=$(cat)
@@ -64,8 +66,16 @@ setup() {
 			{
 				printf 'MAX_THINKING_TOKENS=%s\n' "${MAX_THINKING_TOKENS-<unset>}"
 				printf 'ARG=%s\n' "$@"
+				printf 'PWD=%s\n' "$PWD"
+				printf 'PWD_ENTRIES=%s\n' "$(ls -A)"
 				printf 'PROMPT=%s\n' "$prompt"
 			} > "${STUB_LOG}.$$"
+		fi
+		if [[ -n "${STUB_SCORES:-}" ]]; then
+			read -r -a all <<<"$STUB_SCORES"
+			n=0
+			until mkdir "${STUB_SEQ}/${n}" 2>/dev/null; do n=$((n + 1)); done
+			STUB_SCORE="${all[$n]}"
 		fi
 		# A failed call, as the real CLI fails: logged out, it prints the reason
 		# on stdout and exits 1. STUB_STDERR puts it on stderr instead.
@@ -96,6 +106,8 @@ setup() {
 			source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/${lib}.sh"
 		done
 		compass_config_load "${GATE_CWD:-}"
+		# The hook runs in the session's directory.
+		cd "$GATE_CWD" || exit 1
 		compass_evaluate "${GATE_TOOL:-Write}" "${GATE_PATH-/tmp/subject.txt}" "${GATE_OP:-write}" \
 			"shall I refactor the parser?" "$GATE_CTX" "$SESSION_ID" > "$EVAL_OUT" || true
 		printf 'EVAL_REACHED_END\n'
@@ -110,7 +122,8 @@ _evaluate() {
 		EVAL_OUT="$EVAL_OUT" \
 		STUB_SCORE="${1:-0.9}" STUB_CONCERN="${2:-none}" \
 		STUB_RAW="${STUB_RAW:-}" STUB_LOG="${STUB_LOG:-}" STUB_STDERR="${STUB_STDERR:-}" \
-		STUB_FAIL="${STUB_FAIL:-}" \
+		STUB_FAIL="${STUB_FAIL:-}" STUB_SCORES="${STUB_SCORES:-}" \
+		STUB_SEQ="$(mktemp -d "${BATS_TEST_TMPDIR}/seq.XXXXXX")" \
 		CLAUDE_CODE_EXECPATH="${CLAUDE_CODE_EXECPATH:-}" \
 		GATE_TOOL="${GATE_TOOL:-Write}" GATE_PATH="${GATE_PATH-/tmp/subject.txt}" \
 		GATE_OP="${GATE_OP:-write}" MAX_THINKING_TOKENS=128000 \
@@ -293,4 +306,71 @@ _running_claude() {
 @test "a failure reported on stderr is kept too" {
 	STUB_STDERR="error: unknown option '--max-tokens'" _evaluate
 	jq -e '.detail == "error: unknown option '"'"'--max-tokens'"'"'"' "$EVAL_OUT" >/dev/null
+}
+
+# --- ONL-334: what the evaluator is told, and where it runs -------------------
+#
+# Replaying a progress.md ledger write from the WebMaterials session scored 0.2
+# on all 20 samples. Labeled as context, the write's content read as missing,
+# and the nested claude judged the path against its own working directory,
+# which it names in its system prompt. Labeled and run from an empty
+# directory, the same write scored 0.8-0.95.
+
+@test "the prompt labels the excerpt as what the tool call will write" {
+	STUB_LOG="${BATS_TEST_TMPDIR}/stub.log" _evaluate 0.9 none
+	local logs=("${BATS_TEST_TMPDIR}"/stub.log.*)
+	grep -qx '<content_being_written>' "${logs[0]}" || return 1
+	grep -qx '</content_being_written>' "${logs[0]}" || return 1
+	! grep -q 'context_excerpt' "${logs[0]}"
+}
+
+@test "the nested call runs from an empty directory, not the session's" {
+	: > "${GATE_CWD}/package.json"
+	STUB_LOG="${BATS_TEST_TMPDIR}/stub.log" _evaluate 0.9 none
+	local logs=("${BATS_TEST_TMPDIR}"/stub.log.*) log
+	[ "${#logs[@]}" -eq 5 ] || return 1
+	for log in "${logs[@]}"; do
+		grep -qx 'PWD_ENTRIES=' "$log" || { cat "$log"; return 1; }
+		! grep -qx "PWD=${GATE_CWD}" "$log" || return 1
+	done
+}
+
+# --- ONL-334: one outlier among the samples ----------------------------------
+#
+# Compass blocks when the samples disagree, which is the point when they split.
+# It also blocked when four agreed and one didn't: 0.95 x4 and 0.0 has a spread
+# of 0.38. With four or more valid samples, the one farthest from the median is
+# set aside before the average and spread are computed.
+
+@test "one sample far from the rest does not block a passing result" {
+	STUB_SCORES="0.95 0.95 0.0 0.95 0.95" _evaluate
+	[[ "$output" == *"EVAL_REACHED_END"* ]] || return 1
+	jq -e '.decision == "pass" and .confidence == 0.95 and .stddev == 0' \
+		"$EVAL_OUT" >/dev/null || { cat "$EVAL_OUT"; return 1; }
+}
+
+@test "the replayed ledger write's split passes once its outlier is set aside" {
+	# A real run of the labeled prompt, before the empty directory: one sample
+	# still judged the path against the hook's repo.
+	STUB_SCORES="0.95 0.95 0.95 0.6 0.2" _evaluate
+	jq -e '.decision == "pass"' "$EVAL_OUT" >/dev/null || { cat "$EVAL_OUT"; return 1; }
+}
+
+@test "two samples against three still blocks" {
+	STUB_SCORES="0.95 0.2 0.95 0.2 0.95" _evaluate
+	jq -e '.decision == "fail"' "$EVAL_OUT" >/dev/null || { cat "$EVAL_OUT"; return 1; }
+}
+
+@test "with three samples, none is set aside" {
+	printf '%s\n' '{"compass":{"evaluator":{"n":3}}}' > "${GATE_CWD}/.claude/settings.json"
+	STUB_SCORES="0.95 0.0 0.95" _evaluate
+	jq -e '.decision == "fail" and .sample_count == 3' "$EVAL_OUT" >/dev/null \
+		|| { cat "$EVAL_OUT"; return 1; }
+}
+
+@test "a low outlier among low scores is set aside but still blocks" {
+	# Leaving a sample out must not turn a block into a pass on its own.
+	STUB_SCORES="0.3 0.3 0.95 0.3 0.3" _evaluate
+	jq -e '.decision == "fail" and .confidence == 0.3' "$EVAL_OUT" >/dev/null \
+		|| { cat "$EVAL_OUT"; return 1; }
 }
