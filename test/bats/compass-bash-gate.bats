@@ -83,3 +83,81 @@ _evaluated() { [[ -s "$CALLS" ]]; }
 	[ "$status" -eq 0 ]
 	_evaluated
 }
+
+# Quoted text is an argument, not shell (ONL-339). Both checks ran over the
+# raw command, so a `>` in a jq filter or a grep pattern read as a redirect,
+# and a write word in a quoted message read as a write. The first three are
+# the commands compass blocked on 2026-12-11, each scored about 0.2.
+
+@test "a comparison inside a single-quoted jq filter is not a write" {
+	run _gate "jq -r 'select((.timestamp // \"\") > \"2026-12-08T23:00\") | select(.type==\"user\")' ~/.onlooker/logs/onlooker-events.jsonl | head -6"
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "a greater-or-equal inside a jq filter is not a write" {
+	run _gate "grep -E '\"compass.check.failed\"' ~/.onlooker/logs/onlooker-events.jsonl | jq -r 'select((.timestamp // \"\") >= \"2026-12-11T00:10\") | .payload.tool_name' | sort | uniq -c"
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "a redirect operator inside a grep pattern is not a write" {
+	run _gate "grep -n -E 'redirect|>>?|_is_write|bash_write' plugins/compass/scripts/hooks/compass-bash-gate.sh | head -30"
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "a redirect operator inside double quotes is not a write" {
+	run _gate 'git log --format="%h > %s" --since=2026-12-01 -- plugins/compass/scripts/hooks/compass-bash-gate.sh | head -20'
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "a write word inside a quoted search is not a write" {
+	run _gate 'gh issue list --repo onlooker-community/ecosystem --search "install fails, rm the cache and mkdir again" --json number,title'
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "an escaped quote does not end a double-quoted string" {
+	run _gate 'gh pr list --repo onlooker-community/ecosystem --search "title says \"a > b\" and rm" --json number,title --limit 5'
+	[ "$status" -eq 0 ]
+	! _evaluated
+}
+
+@test "a redirect to a quoted file name is still a write" {
+	run _gate 'gh pr list --repo onlooker-community/ecosystem --state open --json number,title > "open prs.json"'
+	[ "$status" -eq 0 ]
+	_evaluated
+}
+
+@test "a real redirect after a quoted comparison is still a write" {
+	run _gate "jq -r 'select(.score > 0.5) | .id' ~/.onlooker/logs/onlooker-events.jsonl > high-scores-from-the-event-log.txt"
+	[ "$status" -eq 0 ]
+	_evaluated
+}
+
+@test "a write inside bash -c is still a write" {
+	run _gate "bash -c 'cd ~/src/github.com/onlooker-community/ecosystem && rm -rf node_modules/.cache'"
+	[ "$status" -eq 0 ]
+	_evaluated
+}
+
+@test "a redirect inside sh -c is still a write" {
+	run _gate 'sh -c "gh pr list --repo onlooker-community/ecosystem --state open --json number,title > open-prs.json"'
+	[ "$status" -eq 0 ]
+	_evaluated
+}
+
+@test "an unclosed quote is judged as written, not unquoted" {
+	# Removing the text after a stray quote would hide the redirect behind it.
+	run _gate "gh pr list --repo onlooker-community/ecosystem --json title --jq '.[].title > open-pr-titles.txt"
+	[ "$status" -eq 0 ]
+	_evaluated
+}
+
+@test "a write inside eval is still a write" {
+	run _gate "eval 'mkdir -p ~/src/github.com/onlooker-community/ecosystem/tmp/scratch-output-directory'"
+	[ "$status" -eq 0 ]
+	_evaluated
+}
