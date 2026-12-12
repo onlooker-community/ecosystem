@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.2](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.1...ecosystem-v0.90.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **compass:** let the evaluator see what the user asked for :compass: ([#669](https://github.com/onlooker-community/ecosystem/issues/669)) ([faee7a4](https://github.com/onlooker-community/ecosystem/commit/faee7a443f1a4fe1ef8239bb8983e2ecdf5053cf))
+
 ## [0.90.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.0...ecosystem-v0.90.1) (2026-12-12)
 
 
