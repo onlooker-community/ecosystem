@@ -1,0 +1,44 @@
+name: Bug report
+description: A plugin did something it shouldn't, or didn't do something it should.
+labels: [bug]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin and version
+      description: From `/plugin`, or the plugin's `.claude-plugin/plugin.json`.
+      placeholder: warden 0.14.2
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include any message the plugin showed, such as a gate's block reason.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The prompt, file, or command that triggers it. Remove secrets and private content first.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant events
+      description: Matching lines from `~/.onlooker/logs/` or the plugin's own files, if you have them. Remove secrets first.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Claude Code version and OS.
+      placeholder: Claude Code 2.3.1, macOS 15
+    validations:
+      required: true
