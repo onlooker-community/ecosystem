@@ -19,7 +19,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["observability", "substrate", "events", "hooks", "telemetry"],
-      "tags": ["observability", "substrate"]
+      "tags": ["observability", "substrate"],
+      "category": "substrate"
     },
     {
       "name": "archivist",
@@ -32,7 +33,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["memory", "compaction", "context", "session"],
-      "tags": ["memory", "context-engineering"]
+      "tags": ["memory", "context-engineering"],
+      "category": "memory"
     },
     {
       "name": "cartographer",
@@ -45,7 +47,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["instructions", "audit", "claude-md", "agents-md", "drift", "consistency"],
-      "tags": ["instructions", "context-engineering"]
+      "tags": ["instructions", "context-engineering"],
+      "category": "memory"
     },
     {
       "name": "tribunal",
@@ -58,7 +61,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["agents", "evaluation", "quality-gates", "multi-agent", "llm-judge"],
-      "tags": ["agents", "evaluation"]
+      "tags": ["agents", "evaluation"],
+      "category": "quality"
     },
     {
       "name": "echo",
@@ -71,7 +75,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["evaluation", "measurement", "llm-as-judge", "prompt-engineering", "statistics"],
-      "tags": ["evaluation", "testing"]
+      "tags": ["evaluation", "testing"],
+      "category": "quality"
     },
     {
       "name": "governor",
@@ -84,7 +89,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["governance", "budget", "cost", "tokens", "enforcement", "audit"],
-      "tags": ["governance", "safety"]
+      "tags": ["governance", "safety"],
+      "category": "cost"
     },
     {
       "name": "compass",
@@ -97,7 +103,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["alignment", "intent", "safety", "pre-write", "evaluation", "clarification"],
-      "tags": ["safety", "alignment"]
+      "tags": ["safety", "alignment"],
+      "category": "safety"
     },
     {
       "name": "scribe",
@@ -110,7 +117,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["documentation", "intent", "decisions", "tradeoffs", "why", "context"],
-      "tags": ["documentation", "memory"]
+      "tags": ["documentation", "memory"],
+      "category": "memory"
     },
     {
       "name": "counsel",
@@ -123,7 +131,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["synthesis", "recommendations", "observability", "coaching", "patterns", "weekly"],
-      "tags": ["observability", "coaching"]
+      "tags": ["observability", "coaching"],
+      "category": "observability"
     },
     {
       "name": "warden",
@@ -136,7 +145,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["security", "prompt-injection", "rule-of-two", "safety", "content-gate", "untrusted-content"],
-      "tags": ["safety", "security"]
+      "tags": ["safety", "security"],
+      "category": "safety"
     },
     {
       "name": "customs",
@@ -149,7 +159,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["security", "secrets", "egress", "safety", "gate", "exfiltration"],
-      "tags": ["safety", "security"]
+      "tags": ["safety", "security"],
+      "category": "safety"
     },
     {
       "name": "librarian",
@@ -162,7 +173,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["memory", "consolidation", "promotion", "classifier", "auto-memory", "session"],
-      "tags": ["memory", "context-engineering"]
+      "tags": ["memory", "context-engineering"],
+      "category": "memory"
     },
     {
       "name": "curator",
@@ -175,7 +187,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["memory", "audit", "staleness", "findings", "auto-memory", "decay"],
-      "tags": ["memory", "context-engineering"]
+      "tags": ["memory", "context-engineering"],
+      "category": "memory"
     },
     {
       "name": "historian",
@@ -188,7 +201,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["memory", "episodic", "transcript", "indexing", "session", "retrieval"],
-      "tags": ["memory", "context-engineering"]
+      "tags": ["memory", "context-engineering"],
+      "category": "memory"
     },
     {
       "name": "assayer",
@@ -201,7 +215,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["verification", "claims", "exit-codes", "honesty", "testing", "transcript"],
-      "tags": ["verification", "testing"]
+      "tags": ["verification", "testing"],
+      "category": "quality"
     },
     {
       "name": "bursar",
@@ -214,7 +229,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["budget", "cost", "rollup", "multi-session", "accounting", "audit"],
-      "tags": ["governance", "observability"]
+      "tags": ["governance", "observability"],
+      "category": "cost"
     },
     {
       "name": "lineage",
@@ -227,7 +243,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["provenance", "blame", "history", "tool-use", "transcript", "audit"],
-      "tags": ["observability", "provenance"]
+      "tags": ["observability", "provenance"],
+      "category": "observability"
     },
     {
       "name": "inspector",
@@ -240,7 +257,8 @@
       "repository": "https://github.com/onlooker-community/ecosystem",
       "license": "MIT",
       "keywords": ["verification", "lint", "typecheck", "post-tool-use", "audit", "feedback"],
-      "tags": ["verification", "observability"]
+      "tags": ["verification", "observability"],
+      "category": "quality"
     }
   ]
 }
