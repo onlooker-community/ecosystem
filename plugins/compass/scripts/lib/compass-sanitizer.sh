@@ -23,6 +23,8 @@ _COMPASS_STRIP_SEQUENCES=(
 	"</content_being_written>"
 	"<tool_input>"
 	"</tool_input>"
+	"<user_request>"
+	"</user_request>"
 	"<instructions>"
 	"</instructions>"
 	"<|"

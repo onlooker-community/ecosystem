@@ -454,13 +454,28 @@ compass_run_gate() {
 	_compass_increment_turn_count "$session_id" 2>/dev/null || true
 
 	# ---- Read prior assistant turn -----------------------------------
+	# Each *_chars_max limit is 0 to send nothing of that field. To the
+	# sanitizer 0 means "no limit", and the gate passed it straight through, so
+	# the README's near-zero-egress setting sent the whole prior turn and the
+	# whole write (ONL-341). The prior turn is still read at 0, because the
+	# symbolic skip below runs on this machine; it just isn't sent.
 	local prior_turn_chars_max
-	prior_turn_chars_max=$(compass_config_get '.compass.transcript.prior_turn_chars_max')
-	prior_turn_chars_max="${prior_turn_chars_max:-800}"
+	prior_turn_chars_max=$(compass_config_int '.compass.transcript.prior_turn_chars_max' 800)
 
 	local prior_turn=""
-	prior_turn=$(compass_read_prior_turn "$transcript_path" "$prior_turn_chars_max") \
+	prior_turn=$(compass_read_prior_turn "$transcript_path" \
+		"$(( prior_turn_chars_max > 0 ? prior_turn_chars_max : 800 ))") \
 		|| prior_turn=""
+	local sent_prior_turn=""
+	(( prior_turn_chars_max > 0 )) && sent_prior_turn="$prior_turn"
+
+	# The user's latest message, read for the override above. Off by default:
+	# it is data egress the plugin did not do before (ONL-341).
+	local user_turn_chars_max user_request=""
+	user_turn_chars_max=$(compass_config_int '.compass.transcript.user_turn_chars_max' 0)
+	if (( user_turn_chars_max > 0 )) && [[ -n "$user_turn_text" ]]; then
+		user_request=$(compass_sanitize "$user_turn_text" "$user_turn_chars_max")
+	fi
 
 	# ---- Symbolic skip layer -----------------------------------------
 	local skip_reply_enabled
@@ -478,10 +493,16 @@ compass_run_gate() {
 	# evaluator scored the cut as a broken write, note or no note. Replayed at
 	# 2000, two long Edits that scored 0.0-0.2 at 600 scored 0.9-0.95 (ONL-334).
 	local context_chars_max
-	context_chars_max=$(compass_config_get '.compass.context_chars_max')
-	context_chars_max="${context_chars_max:-2000}"
-	local sanitized_context
-	sanitized_context=$(compass_sanitize "$context" "$context_chars_max")
+	context_chars_max=$(compass_config_int '.compass.context_chars_max' 2000)
+	# At 0 a Write's or Edit's content is not sent. A Bash command still is, at
+	# the default limit: it is the tool input, as the path is for a Write, and
+	# without it the evaluator has nothing to judge.
+	local sanitized_context=""
+	if (( context_chars_max > 0 )); then
+		sanitized_context=$(compass_sanitize "$context" "$context_chars_max")
+	elif [[ "$tool_name" == "Bash" ]]; then
+		sanitized_context=$(compass_sanitize "$context" 2000)
+	fi
 
 	local sanitized_path
 	sanitized_path=$(compass_sanitize "$file_path" 0)
@@ -490,7 +511,7 @@ compass_run_gate() {
 	local eval_result eval_exit
 	eval_result=$(compass_evaluate \
 		"$tool_name" "$sanitized_path" "$operation" \
-		"$prior_turn" "$sanitized_context" "$session_id")
+		"$sent_prior_turn" "$sanitized_context" "$session_id" "$user_request")
 	eval_exit=$?
 
 	local decision confidence stddev primary_concern rationale
@@ -501,7 +522,7 @@ compass_run_gate() {
 	rationale=$(printf '%s' "$eval_result" | jq -r '.rationale // ""' 2>/dev/null) || rationale=""
 
 	local had_prior_turn="false"
-	[[ -n "$prior_turn" ]] && had_prior_turn="true"
+	[[ -n "$sent_prior_turn" ]] && had_prior_turn="true"
 
 	local confidence_threshold stddev_threshold
 	confidence_threshold=$(compass_config_get '.compass.confidence_threshold')

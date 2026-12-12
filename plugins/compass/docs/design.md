@@ -90,6 +90,8 @@ Note: the Onlooker JSONL event log is not a fallback source for assistant turns.
 
 The prior assistant turn is truncated to `prior_turn_chars_max` (default: 800) before use. The same sanitization pipeline (XML delimiter stripping, control-character removal, null-byte removal) applies to this field.
 
+**The prior turn can be stale.** It is the newest assistant text, and an agent often makes many tool calls without writing any. On 2026-12-12 compass blocked a read-only command as "contradicts stated intent to close/mark-done", against text written twelve tool calls earlier, while the user's message ("next, lets go back to ecosystem and pick up some new work") covered it (ONL-341). The evaluator prompt now says the prior turn may be several tool calls old. With `transcript.user_turn_chars_max` above 0 (default 0, off), the user's latest human message is also sent, sanitized and truncated, in a `<user_request>` slot. It is off by default because it is egress compass did not do before.
+
 **Timing skew.** The transcript event for the current turn may not be flushed to disk when the hook fires. Compass always reads the *prior* assistant turn (one turn back), not the current one, which has already been committed by the time `PreToolUse` fires on the resulting write. This avoids the skew window entirely.
 
 ### Symbolic Skip Layer
@@ -225,7 +227,8 @@ The re-check is capped at one per intervention. After one re-check, the three pa
       "identity_match": "dir_plus_stem"
     },
     "transcript": {
-      "prior_turn_chars_max": 800
+      "prior_turn_chars_max": 800,
+      "user_turn_chars_max": 0
     },
     "skip_patterns": {
       "reply_to_question": {
@@ -257,6 +260,7 @@ The re-check is capped at one per intervention. After one re-check, the three pa
         "<prior_assistant_turn>", "</prior_assistant_turn>",
         "<content_being_written>", "</content_being_written>",
         "<tool_input>", "</tool_input>",
+        "<user_request>", "</user_request>",
         "<instructions>", "</instructions>",
         "<|", "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
       ],
@@ -264,7 +268,7 @@ The re-check is capped at one per intervention. After one re-check, the three pa
     },
     "data_egress": {
       "include_file_contents": false,
-      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and the first context_chars_max characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) are sent. The rest of the file is never sent. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
+      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and the first context_chars_max characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) are sent. The rest of the file is never sent. The user's latest message is sent only when transcript.user_turn_chars_max is above 0. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
     },
     "intervention": {
       "recheck_limit": 1
@@ -288,13 +292,14 @@ Every time the evaluation pipeline runs, Compass sends content to the `evaluator
 | operation type | yes | yes |
 | bash command string | yes (command only, not stdin) | yes |
 | prior assistant turn (≤800 chars) | yes | yes |
+| user's latest message (≤`user_turn_chars_max`, default 0) | only when set | only when set |
 | what is being written (≤`context_chars_max`, default 2000 chars) | yes | yes |
 | session_id | yes (request metadata) | yes (request metadata) |
 | file content | no | yes |
 
 `session_id` is passed as request metadata (alongside the prompt, not interpolated into the evaluator prompt body) so evaluator calls can be correlated with the session JSONL log without appearing in the prompt itself.
 
-**Near-zero egress.** Set `prior_turn_chars_max: 0` and `context_chars_max: 0` in addition to `include_file_contents: false`. With all three set, only tool name, file path, operation type, bash command, and session_id are transmitted.
+**Near-zero egress.** Set `prior_turn_chars_max: 0` and `context_chars_max: 0` in addition to `include_file_contents: false`, and leave `user_turn_chars_max` at 0. With all of them set, only tool name, file path, operation type, bash command (up to 2000 characters), and session_id are transmitted. Until ONL-341 a limit of 0 meant "no limit" to the sanitizer, so this setting sent the whole prior turn and the whole write.
 
 **Sensitive environments.** Set `enabled: false`. Compass cannot auto-detect which paths are sensitive (`.env`, `id_rsa`, `*.pem`); that judgment belongs to the operator. The `data_egress` block in `config.json` is documented to surface this decision at configuration time.
 
