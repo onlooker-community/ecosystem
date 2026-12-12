@@ -22,7 +22,7 @@ Trigger Gate → Transcript Reader → Symbolic Skip Layer → Sanitizer → N=5
 ```
 
 1. **Trigger gate** — applies, in order, the skip sentinel (`[compass:skip]`), skip globs, dir-plus-stem cooldown, the per-turn check budget, the context minimum, and the circuit breaker. The first match short-circuits and emits `compass.check.skipped`.
-2. **Transcript reader** — resolves the prior assistant turn from `transcript_path` in the hook JSON payload (the same field `tribunal-stop-gate.sh` reads). Always reads one turn back — already committed before `PreToolUse` fires, so there is no timing-skew risk. When `transcript_path` is absent or unreadable, the pipeline proceeds with an empty prior turn.
+2. **Transcript reader** — resolves the prior assistant turn from `transcript_path` in the hook JSON payload (the same field `tribunal-stop-gate.sh` reads): the newest assistant text, which can be several tool calls older than the write. When `transcript.user_turn_chars_max` is set, it also passes on your latest message. When `transcript_path` is absent or unreadable, the pipeline proceeds with an empty prior turn.
 3. **Symbolic skip layer** — short-circuits to a pass without an LLM call when the prior turn is an enumerated question and the current context is a clean option reference (a number, an ordinal phrase, or a short affirmation with no qualifier clause). Controlled by `skip_patterns.reply_to_question.enabled` (default `true`).
 4. **Sanitizer** — strips evaluator prompt tags, control characters, and null bytes from all evaluator-bound fields, then truncates them, before any content leaves the machine.
 5. **N=5 evaluators** — launches `evaluator.n` parallel Haiku calls with a structured prompt that places `<prior_assistant_turn>` and `<content_being_written>` (the file content, the edit, or the command) in separate XML-delimited slots. The convergence question is: *"Given the prior assistant turn as context, would two independent readers converge on the same interpretation of this write?"* The calls run from an empty directory, because the nested `claude` names its working directory in its own system prompt and judged write paths against it.
@@ -69,7 +69,8 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
       "identity_match": "dir_plus_stem"
     },
     "transcript": {
-      "prior_turn_chars_max": 800
+      "prior_turn_chars_max": 800,
+      "user_turn_chars_max": 0
     },
     "skip_patterns": {
       "reply_to_question": {
@@ -108,10 +109,11 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `cooldown.seconds` | `120` | A write whose path shares a parent directory and filename stem with a recent successful write is skipped within this window. |
 | `cooldown.identity_match` | `dir_plus_stem` | Cooldown identity strategy. Stem comparison strips only the final extension; the cooldown does not carry across a rename. |
 | `transcript.prior_turn_chars_max` | `800` | Maximum characters of the prior assistant turn fed into the evaluator. Set to `0` to omit the prior turn for near-zero egress. |
+| `transcript.user_turn_chars_max` | `0` | Maximum characters of your latest message fed into the evaluator. `0`, the default, sends none of it. The newest assistant text can be many tool calls older than a write, and your request is often what explains it. Turn it on with `onlooker config set compass.transcript.user_turn_chars_max 800 --scope user`. |
 | `skip_patterns.reply_to_question.enabled` | `true` | Enables the symbolic skip layer. When disabled, every write that passes the trigger gate reaches the LLM evaluator. |
 | `max_checks_per_turn` | `3` | Per-turn evaluation budget. Writes beyond this skip with reason `turn_budget_exhausted`. |
 | `min_context_chars` | `80` | Minimum sanitized context length. Shorter context skips with reason `insufficient_context`. |
-| `context_chars_max` | `2000` | Maximum characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) sent to the evaluator. At 600, the evaluator read the cut as a broken write and blocked a third of long Edits. Set to `0` for near-zero egress. |
+| `context_chars_max` | `2000` | Maximum characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) sent to the evaluator. At 600, the evaluator read the cut as a broken write and blocked a third of long Edits. Set to `0` to send none of a Write's or Edit's content. A Bash command is still sent, up to 2000 characters, because it is the tool's input. |
 | `include_file_contents` | `false` | When `false`, file contents are never sent to the evaluator — only tool name, file path, operation type, prior turn excerpt, and context excerpt. |
 | `skip_globs` | lock/sum/`node_modules`/`.git`/`dist`/`build` patterns | Paths matching any glob skip evaluation entirely. |
 | `error_policy` | `"closed"` | `closed` blocks on evaluator failure; `open` passes the write through. Either way the gate emits `compass.check.errored`, with `blocked` saying which. |
@@ -124,7 +126,7 @@ The plugin's `config.json` is the source of truth for available knobs.
 
 ### Data egress
 
-Every evaluation sends content to the `evaluator.model` API endpoint. With `include_file_contents: false` (the default), Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the first `context_chars_max` characters of what is being written. For a Write that is the start of the new file's content, and for an Edit the old and new text; the rest of the file is never sent. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
+Every evaluation sends content to the `evaluator.model` API endpoint. With `include_file_contents: false` (the default), Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the first `context_chars_max` characters of what is being written. For a Write that is the start of the new file's content, and for an Edit the old and new text; the rest of the file is never sent. Your own messages are sent only if you set `transcript.user_turn_chars_max` above `0`. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Before ONL-341, a `0` here meant no limit and sent the whole field. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
 
 ## Storage layout
 
