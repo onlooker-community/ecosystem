@@ -1,11 +1,11 @@
 {
-  ".": "0.90.0",
+  ".": "0.90.1",
   "plugins/archivist": "0.10.12",
   "plugins/tribunal": "1.11.2",
   "plugins/echo": "0.13.8",
   "plugins/cartographer": "0.13.10",
   "plugins/governor": "0.8.7",
-  "plugins/compass": "0.10.10",
+  "plugins/compass": "0.10.11",
   "plugins/scribe": "0.11.10",
   "plugins/counsel": "0.13.10",
   "plugins/warden": "0.8.9",

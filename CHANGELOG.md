@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.0...ecosystem-v0.90.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **compass:** stop counting quoted text as a write :speech_balloon: ([#667](https://github.com/onlooker-community/ecosystem/issues/667)) ([122864b](https://github.com/onlooker-community/ecosystem/commit/122864b6ada1d82fd2e69e50d59ec438e55cdd0d))
+
 ## [0.90.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.89.8...ecosystem-v0.90.0) (2026-12-11)
 
 
