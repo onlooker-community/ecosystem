@@ -63,12 +63,15 @@ compass_config_load "$CWD"
 # is an argument, not shell: checking it sent `jq 'select(.t > "x")'` and
 # `grep -E 'a|>>?'` to the evaluator as writes, and blocked them (ONL-339).
 # A backslash escapes the next character outside single quotes. An unclosed
-# quote returns 1, and the caller checks the raw command instead.
+# quote prints nothing and returns 1, and the caller checks the raw command
+# instead. (No awk `exit` for that: the hook-health lint reads any `exit` after
+# registration as a bare shell exit.)
 #
 # awk, not a bash loop: bash 3.2 rescans the string for every ${cmd:i:1}, so a
 # loop took 2.0s on an 8KB heredoc commit, and this runs on every Bash call.
 _compass_unquote() {
-	printf '%s' "$1" | awk '
+	local out
+	out=$(printf '%s' "$1" | awk '
 		BEGIN { RS = "\001"; sq = sprintf("%c", 39) }
 		{
 			n = length($0); out = ""; q = ""
@@ -87,9 +90,10 @@ _compass_unquote() {
 					out = out c
 				}
 			}
-			if (q != "") exit 1
-			printf "%s", out
-		}'
+			if (q == "") printf "%s", out
+		}')
+	[[ -n "$out" ]] || return 1
+	printf '%s' "$out"
 }
 
 _is_write_command() {
