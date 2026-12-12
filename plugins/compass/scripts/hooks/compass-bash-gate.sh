@@ -57,8 +57,54 @@ compass_config_load "$CWD"
 # -----------------------------------------------------------------------
 # Write-pattern detection — exit 0 immediately for read-only commands.
 # -----------------------------------------------------------------------
+
+# Echo the command with the text inside each quoted string removed, keeping
+# the quotes themselves, so `> "out.txt"` still reads as a redirect. Quoted text
+# is an argument, not shell: checking it sent `jq 'select(.t > "x")'` and
+# `grep -E 'a|>>?'` to the evaluator as writes, and blocked them (ONL-339).
+# A backslash escapes the next character outside single quotes. An unclosed
+# quote prints nothing and returns 1, and the caller checks the raw command
+# instead. (No awk `exit` for that: the hook-health lint reads any `exit` after
+# registration as a bare shell exit.)
+#
+# awk, not a bash loop: bash 3.2 rescans the string for every ${cmd:i:1}, so a
+# loop took 2.0s on an 8KB heredoc commit, and this runs on every Bash call.
+_compass_unquote() {
+	local out
+	out=$(printf '%s' "$1" | awk '
+		BEGIN { RS = "\001"; sq = sprintf("%c", 39) }
+		{
+			n = length($0); out = ""; q = ""
+			for (i = 1; i <= n; i++) {
+				c = substr($0, i, 1)
+				if (q == sq) {
+					if (c == sq) { q = ""; out = out c }
+				} else if (q == "\"") {
+					if (c == "\\") i++
+					else if (c == "\"") { q = ""; out = out c }
+				} else if (c == "\\") {
+					out = out substr($0, i, 2); i++
+				} else if (c == sq || c == "\"") {
+					q = c; out = out c
+				} else {
+					out = out c
+				}
+			}
+			if (q == "") printf "%s", out
+		}')
+	[[ -n "$out" ]] || return 1
+	printf '%s' "$out"
+}
+
 _is_write_command() {
 	local cmd="$1"
+
+	# Judge the command as the shell reads it. A command that runs its quoted
+	# text as shell (bash -c, sh -c, eval, ssh) keeps that text, since a write
+	# inside it is a real write.
+	if ! printf '%s' "$cmd" | grep -qE '(^|[;&|({[:space:]])((ba|z|da|k)?sh[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*c|eval|ssh)([[:space:]]|$)' 2>/dev/null; then
+		cmd=$(_compass_unquote "$cmd") || cmd="$1"
+	fi
 
 	# Redirect operators: >, >>, 2>, &>, |&
 	# Discarding a stream (>/dev/null, 2>/dev/null, &>/dev/null) or merging one

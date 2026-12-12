@@ -11,7 +11,7 @@ Compass is a sibling plugin to [`ecosystem`](../../) and assumes the Onlooker ob
 | Hook | Surface | What Compass does |
 |------|---------|-------------------|
 | `PreToolUse` | `Write`, `Edit`, `MultiEdit` | Runs the full evaluation pipeline and blocks the write when confidence is below threshold or the evaluators disagree. |
-| `PreToolUse` | `Bash` | Same pipeline, but first matches the command against write patterns (redirects, `rm`, `mv`, `cp`, `tee`, and similar). Exits 0 immediately when no write pattern matches. |
+| `PreToolUse` | `Bash` | Same pipeline, but first matches the command against write patterns (redirects, `rm`, `mv`, `cp`, `tee`, and similar). Text inside quotes doesn't count, so a `>` in a `jq` filter isn't a redirect, except in a command that runs its quoted text (`bash -c`, `sh -c`, `eval`, `ssh`). Exits 0 immediately when no write pattern matches. |
 | `PostToolUse` | `Write`, `Edit`, `MultiEdit` | Records the written file path, stem, and timestamp to the session cooldown table so same-file follow-up writes are not re-checked. |
 | `SessionStart` | `*` | Initializes session state: zero turn-check count, empty cooldown table, closed circuit breaker. Exits silently when Compass is disabled. |
 
