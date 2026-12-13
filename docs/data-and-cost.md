@@ -15,7 +15,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 
 | Plugin | Calls a model | Keeps transcript or file content on disk | Off switch for its model calls |
 |--------|---------------|------------------------------------------|--------------------------------|
-| ecosystem | No | Commands and prompt excerpts, in the event log | — |
+| ecosystem | No | Commands and prompt excerpts, secrets redacted, in the event log | — |
 | archivist | Yes, on each compaction | Model-written summaries of the transcript | Disable the plugin |
 | librarian | Yes, at session end | Summaries passed on from archivist | Disable the plugin |
 | curator | No | No | — |
@@ -24,7 +24,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 | cartographer | Yes, daily and on `CLAUDE.md` edits | Excerpts of instruction files | Disable the plugin |
 | tribunal | Only when you opt in or run `/tribunal` | Verdicts; `/tribunal` keeps actor output | `tribunal.stop_hook.enabled` (off by default) |
 | echo | Only when you run its scripts | Measurement results | No hooks |
-| assayer | Yes, at stop when you claim a result | Claims, and Bash commands in events | Disable the plugin |
+| assayer | Yes, at stop when you claim a result | Claims, and Bash commands (secrets redacted) in events | Disable the plugin |
 | inspector | No | Lint output in events | — |
 | compass | Yes, before writes | No | Disable the plugin |
 | warden | Sometimes, on a weak threat match | A threat snippet while the gate is closed | `warden.escalation.enabled: false` |
@@ -71,16 +71,36 @@ Warden's escalation doesn't use `claude -p`. It calls the Anthropic API directly
 
 Every plugin writes events to `logs/onlooker-events.jsonl` through the ecosystem plugin. Know what's in it:
 
-- **Bash commands, in full**, with the working directory and exit code. A secret typed into a command is in the log.
-- **WebFetch URLs, in full.**
+- **Bash commands**, with the working directory and exit code.
+- **WebFetch URLs.**
 - **The first 200 characters of each prompt**, with newlines collapsed.
 - **File paths, line ranges and sizes** for reads and writes. **Never file contents.**
 - Subagent descriptions, skill arguments, and the names of memory files that were recalled.
 - A random `machine_id` stored on your machine, stamped on every event.
 
-Nothing in the log is redacted. Some plugins add more: assayer's contradiction events include a Bash command and 240 characters of its output, and inspector's failure events include up to 4,096 bytes of lint output.
+Some plugins add more: assayer's contradiction events include a Bash command and 240 characters of its output, and inspector's failure events include up to 4,096 bytes of lint output.
 
-Source: `scripts/lib/onlooker-event.mjs`, `scripts/lib/turn-tracker.sh`.
+**Secrets are redacted before an event is written.** Every string in every event's payload is checked against the same pattern table lineage, historian and customs use, and a match becomes `[REDACTED:secret]`:
+
+- AWS access key IDs, GitHub tokens, Anthropic and OpenAI keys, and `Bearer` tokens.
+- The value of any `NAME=value` or `"name": "value"` pair whose name contains `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `PASSWD`. The name is kept. This errs toward redacting: `max_tokens=192` loses its value too.
+
+An event that had something replaced carries `redacted: true`. The same events go to `session-history/<session>.jsonl`, redacted the same way.
+
+What the patterns miss: a secret with no recognizable shape whose only clue is the name of the field it sits in, such as a random string under an `api_key` key in a JSON payload. Field names are not checked.
+
+If the pattern table is missing, the event is dropped rather than written unredacted ([ADR-007](adr/007-secret-redaction-fails-closed.md)).
+
+**Events written before redaction keep their secrets** until you scrub them. Close every Claude Code session first: a session that appends while the scrub rewrites a file can lose that line. Then, from the ecosystem plugin's directory:
+
+```bash
+node scripts/onlooker-scrub-secrets.mjs           # dry run: reports what would change
+node scripts/onlooker-scrub-secrets.mjs --apply   # rewrites the log and session history
+```
+
+The scrub covers `logs/onlooker-events.jsonl` and `session-history/`, and running it twice changes nothing the second time. It can't reach copies of those files made before it ran, such as backups or synced folders.
+
+Source: `scripts/lib/onlooker-event.mjs`, `scripts/lib/onlooker-redact.mjs`, `scripts/lib/onlooker-secret-patterns.json`, `scripts/lib/turn-tracker.sh`, `scripts/onlooker-scrub-secrets.mjs`.
 
 ### Per-plugin stores
 

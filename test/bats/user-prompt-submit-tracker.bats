@@ -31,6 +31,49 @@ setup() {
     "$history_file" >/dev/null
 }
 
+@test "turn-tracker redacts a secret in the prompt excerpt" {
+  # The excerpt is cut to 200 characters before the emitter sees it, so the
+  # secret sits early enough to survive the cut (ONL-348).
+  local secret="sk-""gggggggggggggggggggggggg"
+  local session_id="prompt-redact-001"
+  local history_file="${ONLOOKER_SESSION_HISTORY_DIR}/${session_id}.jsonl"
+  rm -f "${ONLOOKER_SESSION_TRACKERS_DIR}/${session_id}" "$history_file"
+
+  local input
+  input=$(jq -cn --arg sid "$session_id" --arg p "use ${secret} to call the API" \
+    '{session_id: $sid, hook_event_name: "UserPromptSubmit", prompt: $p}')
+
+  run bash -c "printf '%s' '${input}' | '${REPO_ROOT}/scripts/hooks/turn-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ]
+
+  run grep -F "$secret" "$history_file" "$ONLOOKER_EVENTS_LOG"
+  [ "$status" -ne 0 ]
+  jq -e 'select(.event_type == "session.prompt")
+    | .redacted == true
+      and .payload.input_summary == "use [REDACTED:secret] to call the API"' \
+    "$history_file" >/dev/null
+}
+
+@test "the prompt excerpt keeps no fragment of a token cut at 200 characters" {
+  # A cut through the middle of a token leaves a head too short for its
+  # pattern, which would then be written as-is. The partial word is dropped.
+  local filler head
+  filler=$(printf 'x%.0s' $(seq 1 190))
+  head="sk-""gggggggggggggggggggggggg"
+  local summary
+  summary=$(turn_tracker_summarize_prompt "${filler} ${head} and more")
+  [[ "$summary" != *"sk-"* ]] || return 1
+  [[ "$summary" == "${filler}…" ]]
+}
+
+@test "the prompt excerpt still cuts plain prose at 200 characters" {
+  local prompt summary
+  prompt=$(printf 'word %.0s' $(seq 1 60))
+  summary=$(turn_tracker_summarize_prompt "$prompt")
+  [ "${#summary}" -le 201 ]
+  [[ "$summary" == *"…" ]]
+}
+
 @test "turn-tracker increments turn on second user prompt" {
   local fixture="${REPO_ROOT}/test/fixtures/hook-inputs/user-prompt-submit-turn2.json"
   local session_id="prompt-session-002"

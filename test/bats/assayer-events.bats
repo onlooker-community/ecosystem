@@ -67,6 +67,27 @@ AUDIT_ID="01J0000000000000000000AB34"
 	[ "$status" -eq 0 ]
 }
 
+@test "assayer.claim.contradicted never writes a token from its evidence command" {
+	_require_assayer_schema
+	local secret="ghp""_aaaaaaaaaaaaaaaaaaaaaaaa"
+	local p
+	p=$(jq -n --arg a "$AUDIT_ID" --arg cmd "gh auth login --with-token ${secret}" '{
+		audit_id: $a,
+		claim: "I ran the tests and they all pass.",
+		claim_type: "tests_pass",
+		evidence_command: $cmd,
+		result_excerpt: "1 failed, 32 passed",
+		confidence: 0.9
+	}')
+	assayer_emit_event "assayer.claim.contradicted" "$p"
+	run grep -F "$secret" "$ONLOOKER_EVENTS_LOG"
+	[ "$status" -eq 1 ]
+	tail -n 1 "$ONLOOKER_EVENTS_LOG" | jq -e '.redacted == true
+		and .payload.evidence_command == "gh auth login --with-token [REDACTED:secret]"' >/dev/null
+	run _validate_latest_event
+	[ "$status" -eq 0 ]
+}
+
 @test "assayer.claim.unverified validates" {
 	_require_assayer_schema
 	local p

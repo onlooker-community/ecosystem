@@ -49,6 +49,32 @@ setup() {
   tail -n 1 "$history_file" | onlooker_validate_event
 }
 
+@test "a token in a Bash command reaches neither the event log nor session history" {
+  # ONL-348: the command used to be written exactly as typed, to both stores.
+  local secret="k""kkkkkkkkkkkkkkkkkkk"
+  local session_id="history-redact-001"
+  local history_file="${ONLOOKER_SESSION_HISTORY_DIR}/${session_id}.jsonl"
+  rm -f "$history_file" "${history_file}.lock"
+  : >"$ONLOOKER_EVENTS_LOG"
+
+  local input
+  input=$(jq -cn --arg sid "$session_id" --arg cmd "export API_KEY=${secret} && npm test" \
+    '{session_id: $sid, hook_event_name: "PostToolUse", tool_name: "Bash",
+      tool_input: {command: $cmd}, tool_response: {exit_code: 0}}')
+
+  run bash -c "printf '%s' '${input}' | '${REPO_ROOT}/scripts/hooks/tool-history-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ]
+
+  [ -s "$history_file" ]
+  [ -s "$ONLOOKER_EVENTS_LOG" ]
+  run grep -F "$secret" "$history_file" "$ONLOOKER_EVENTS_LOG"
+  [ "$status" -eq 1 ]
+  tail -n 1 "$history_file" | jq -e '.redacted == true
+    and .payload.command == "export API_KEY=[REDACTED:secret] && npm test"' >/dev/null
+  tail -n 1 "$ONLOOKER_EVENTS_LOG" | jq -e '.redacted == true' >/dev/null
+  tail -n 1 "$history_file" | onlooker_validate_event
+}
+
 @test "tool-history-tracker mirrors event to global onlooker-events log" {
   local fixture="${REPO_ROOT}/test/fixtures/hook-inputs/post-tool-use-read.json"
   : >"$ONLOOKER_EVENTS_LOG"

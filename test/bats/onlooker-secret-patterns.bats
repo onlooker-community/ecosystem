@@ -187,6 +187,65 @@ _detect_one() {
 	[ "$(printf '%s' "$output" | jq -c 'map(.kinds)')" = '[["github_token"],[],[]]' ]
 }
 
+@test "fails closed when the pattern file is missing" {
+	# The patterns live in onlooker-secret-patterns.json beside the lib. A copy
+	# of the lib without it must emit nothing rather than pass text through.
+	local lone="${BATS_TEST_TMPDIR}/lone"
+	mkdir -p "$lone"
+	cp "${REPO_ROOT}/scripts/lib/onlooker-secret-patterns.sh" "$lone/"
+
+	local sample payload
+	sample="AKIA""0123456789ABCDEF"
+	payload=$(jq -cn --arg s "$sample" '[$s]')
+
+	run bash -c "source '${lone}/onlooker-secret-patterns.sh'
+		onlooker_redact_secrets '${payload}' 2>/dev/null"
+	[ -z "$output" ] || return 1
+	run bash -c "source '${lone}/onlooker-secret-patterns.sh'
+		onlooker_detect_secrets '${payload}' 2>/dev/null"
+	[ -z "$output" ]
+}
+
+@test "redacting already-redacted text reports zero count" {
+	# The scrub and the emitter both set redacted:true from the count, so a
+	# second pass over clean text must report nothing (ONL-348).
+	local sample first second
+	for sample in "AKIA""0123456789ABCDEF" "API_KEY=""iiiiiiiiiiiiiiii"; do
+		first=$(_redact_one "$sample")
+		second=$(onlooker_redact_secrets "$(jq -cn --arg s "$first" '[$s]')")
+		[ "$(printf '%s' "$second" | jq -r '.[0].count')" = "0" ] || return 1
+		[ "$(printf '%s' "$second" | jq -r '.[0].redacted')" = "$first" ] || return 1
+	done
+}
+
+@test "a line mixing a new and an already-redacted pair counts once" {
+	local result
+	result=$(onlooker_redact_secrets "$(jq -cn '["A_TOKEN=plainvalue B_TOKEN=[REDACTED:secret]"]')")
+	[ "$(printf '%s' "$result" | jq -r '.[0].count')" = "1" ]
+	[ "$(printf '%s' "$result" | jq -r '.[0].redacted')" = "A_TOKEN=[REDACTED:secret] B_TOKEN=[REDACTED:secret]" ]
+}
+
+@test "long unbroken input redacts in well under a second" {
+	# The KV pattern used to backtrack on every start position: 20,000 letters
+	# took 6s and "KEY" x 1000 took 38s, inside hooks with 1.5s budgets.
+	local a key
+	a=$(printf 'a%.0s' $(seq 1 60000))
+	key=$(printf 'KEY%.0s' $(seq 1 5000))
+	local start end
+	start=$(date +%s)
+	onlooker_redact_secrets "$(jq -cn --arg a "$a" --arg k "$key" '[$a, $k, ($k + "=value")]')" >/dev/null
+	end=$(date +%s)
+	[ $((end - start)) -le 1 ]
+}
+
+@test "case-insensitive matching folds Unicode the same way in every consumer" {
+	# Python folds U+017F (long s) to s under IGNORECASE; the JS redactor has to
+	# agree, or the emitter misses what historian catches.
+	local out
+	out=$(_redact_one "$(printf '\xc5\xbfecret=abcdef')")
+	[[ "$out" == *"[REDACTED:secret]" ]]
+}
+
 @test "detection fails closed: no python3 means empty stdout" {
 	local shim="${BATS_TEST_TMPDIR}/nopython"
 	mkdir -p "$shim"
