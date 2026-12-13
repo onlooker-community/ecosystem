@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.6](https://github.com/onlooker-community/ecosystem/compare/customs-v0.3.5...customs-v0.3.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ecosystem:** redact secrets before they reach the event log :lock: ([#678](https://github.com/onlooker-community/ecosystem/issues/678)) ([6d6aa0d](https://github.com/onlooker-community/ecosystem/commit/6d6aa0d2e875c95f8dc5089479417b8db77eac64))
+
 ## [0.3.5](https://github.com/onlooker-community/ecosystem/compare/customs-v0.3.4...customs-v0.3.5) (2026-11-22)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.8](https://github.com/onlooker-community/ecosystem/compare/lineage-v0.10.7...lineage-v0.10.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ecosystem:** redact secrets before they reach the event log :lock: ([#678](https://github.com/onlooker-community/ecosystem/issues/678)) ([6d6aa0d](https://github.com/onlooker-community/ecosystem/commit/6d6aa0d2e875c95f8dc5089479417b8db77eac64))
+
 ## [0.10.7](https://github.com/onlooker-community/ecosystem/compare/lineage-v0.10.6...lineage-v0.10.7) (2026-11-22)
 
 
