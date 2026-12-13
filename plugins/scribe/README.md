@@ -103,7 +103,7 @@ Scribe emits the canonical `scribe.*` event surface from [`@onlooker-community/s
 
 ## Requirements
 
-- The `ecosystem` plugin installed (for the `~/.onlooker/` substrate and canonical event emission). Scribe declares `"requires": ["ecosystem"]`.
+- The `ecosystem` plugin, recommended. Scribe emits its events through it. Without it, scribe still captures and writes its intent documents, but its `scribe.*` events never reach the shared event log.
 - The `claude` CLI (the Stop hook shells out to `claude -p` for the extraction pass). It runs the binary of the session that fired the hook (`CLAUDE_CODE_EXECPATH`) with that session's account, and falls back to `claude` on `PATH`.
 - `jq` for JSON manipulation.
 - `node` for canonical-event emission.
