@@ -1,5 +1,5 @@
 {
-  ".": "0.90.3",
+  ".": "0.91.0",
   "plugins/archivist": "0.10.12",
   "plugins/tribunal": "1.11.2",
   "plugins/echo": "0.13.8",
