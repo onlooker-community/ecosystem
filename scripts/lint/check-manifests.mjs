@@ -51,7 +51,11 @@ const KNOWN_MARKETPLACE_PLUGIN_FIELDS = new Set([
   'license',
   'keywords',
   'tags',
+  'category',
 ]);
+// /plugin groups marketplace entries by `category`. These are the README's
+// plugin sections, so a plugin can't land in a group the README lacks.
+const MARKETPLACE_CATEGORIES = ['substrate', 'memory', 'quality', 'safety', 'cost', 'observability'];
 const KNOWN_PLUGIN_JSON_FIELDS = new Set([
   'name',
   'version',
@@ -172,6 +176,13 @@ function validateMarketplacePluginEntry(entry, index, errors, warnings) {
   }
   if (typeof entry.source !== 'string' || entry.source.length === 0) {
     errors.push(`${label}: \`source\` is required and must be a string`);
+  }
+  if (!('category' in entry)) {
+    errors.push(`${label}: \`category\` is required (one of ${MARKETPLACE_CATEGORIES.join(', ')})`);
+  } else if (!MARKETPLACE_CATEGORIES.includes(entry.category)) {
+    errors.push(
+      `${label}: \`category\` must be one of ${MARKETPLACE_CATEGORIES.join(', ')} (got ${JSON.stringify(entry.category)})`,
+    );
   }
   if ('version' in entry) {
     errors.push(

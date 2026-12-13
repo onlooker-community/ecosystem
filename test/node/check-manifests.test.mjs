@@ -36,7 +36,7 @@ const VALID_PLUGIN_JSON = (overrides = {}) => ({
 const VALID_MARKETPLACE = (overrides = {}) => ({
   name: 'tm',
   owner: { name: 'Onlooker' },
-  plugins: [{ name: 'sample', source: './' }],
+  plugins: [{ name: 'sample', source: './', category: 'substrate' }],
   ...overrides,
 });
 
@@ -55,7 +55,7 @@ describe('check-manifests', () => {
     writeJson(
       join(root, '.claude-plugin', 'marketplace.json'),
       VALID_MARKETPLACE({
-        plugins: [{ name: 'sample', source: './', version: '0.1.0' }],
+        plugins: [{ name: 'sample', source: './', category: 'substrate', version: '0.1.0' }],
       }),
     );
     writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON());
@@ -81,7 +81,7 @@ describe('check-manifests', () => {
     writeJson(
       join(root, '.claude-plugin', 'marketplace.json'),
       VALID_MARKETPLACE({
-        plugins: [{ name: 'sample', source: './', description: 'An older description.' }],
+        plugins: [{ name: 'sample', source: './', category: 'substrate', description: 'An older description.' }],
       }),
     );
     writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON());
@@ -95,7 +95,9 @@ describe('check-manifests', () => {
     writeJson(
       join(root, '.claude-plugin', 'marketplace.json'),
       VALID_MARKETPLACE({
-        plugins: [{ name: 'sample', source: './', description: 'A sample plugin used by tests.' }],
+        plugins: [
+          { name: 'sample', source: './', category: 'substrate', description: 'A sample plugin used by tests.' },
+        ],
       }),
     );
     writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON());
@@ -103,11 +105,38 @@ describe('check-manifests', () => {
     assert.equal(r.code, 0, r.stderr);
   });
 
+  // /plugin groups entries by category and the README groups them the same
+  // way, so an entry with no category, or one the README has no section for,
+  // puts the two out of step (ONL-344).
+  it('errors when a marketplace entry has no category', () => {
+    const root = scaffold();
+    writeJson(
+      join(root, '.claude-plugin', 'marketplace.json'),
+      VALID_MARKETPLACE({ plugins: [{ name: 'sample', source: './' }] }),
+    );
+    writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON());
+    const r = run(root);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /`category` is required/);
+  });
+
+  it('errors when a marketplace category is not one of the known groups', () => {
+    const root = scaffold();
+    writeJson(
+      join(root, '.claude-plugin', 'marketplace.json'),
+      VALID_MARKETPLACE({ plugins: [{ name: 'sample', source: './', category: 'memroy' }] }),
+    );
+    writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON());
+    const r = run(root);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /`category` must be one of .*memory.*\(got "memroy"\)/);
+  });
+
   it('errors on non-kebab-case names', () => {
     const root = scaffold();
     writeJson(
       join(root, '.claude-plugin', 'marketplace.json'),
-      VALID_MARKETPLACE({ plugins: [{ name: 'Bad_Name', source: './' }] }),
+      VALID_MARKETPLACE({ plugins: [{ name: 'Bad_Name', source: './', category: 'substrate' }] }),
     );
     writeJson(join(root, '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON({ name: 'Bad_Name' }));
     const r = run(root);
@@ -191,8 +220,8 @@ describe('check-manifests', () => {
     writeJson(join(root, '.claude-plugin', 'marketplace.json'), {
       name: 'tm',
       plugins: [
-        { name: 'good', source: './good' },
-        { name: 'bad', source: './bad' },
+        { name: 'good', source: './good', category: 'substrate' },
+        { name: 'bad', source: './bad', category: 'substrate' },
       ],
     });
     writeJson(join(root, 'good', '.claude-plugin', 'plugin.json'), VALID_PLUGIN_JSON({ name: 'good' }));
