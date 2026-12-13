@@ -238,7 +238,14 @@ function summarizeText(value, maxLen = 1000) {
   if (value == null) return undefined;
   const text = String(value).replace(/\s+/g, ' ').trim();
   if (!text) return undefined;
-  return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
+  if (text.length <= maxLen) return text;
+  // Drop a word the cut lands inside. Redaction runs after this, and the head
+  // of a cut token is too short for its pattern, so it would be written as-is
+  // (ONL-348). With no space to back up to, the head is the whole cut, long
+  // enough for any pattern to match.
+  const cut = text.slice(0, maxLen);
+  const lastSpace = text[maxLen] === ' ' ? maxLen : cut.lastIndexOf(' ');
+  return `${lastSpace > 0 ? cut.slice(0, lastSpace) : cut}…`;
 }
 
 function extractPath(toolInput, toolResponse) {

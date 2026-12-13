@@ -54,6 +54,26 @@ setup() {
     "$history_file" >/dev/null
 }
 
+@test "the prompt excerpt keeps no fragment of a token cut at 200 characters" {
+  # A cut through the middle of a token leaves a head too short for its
+  # pattern, which would then be written as-is. The partial word is dropped.
+  local filler head
+  filler=$(printf 'x%.0s' $(seq 1 190))
+  head="sk-""gggggggggggggggggggggggg"
+  local summary
+  summary=$(turn_tracker_summarize_prompt "${filler} ${head} and more")
+  [[ "$summary" != *"sk-"* ]] || return 1
+  [[ "$summary" == "${filler}…" ]]
+}
+
+@test "the prompt excerpt still cuts plain prose at 200 characters" {
+  local prompt summary
+  prompt=$(printf 'word %.0s' $(seq 1 60))
+  summary=$(turn_tracker_summarize_prompt "$prompt")
+  [ "${#summary}" -le 201 ]
+  [[ "$summary" == *"…" ]]
+}
+
 @test "turn-tracker increments turn on second user prompt" {
   local fixture="${REPO_ROOT}/test/fixtures/hook-inputs/user-prompt-submit-turn2.json"
   local session_id="prompt-session-002"

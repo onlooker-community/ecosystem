@@ -77,6 +77,9 @@ TOKEN_PATTERNS = [(t["kind"], _compile(t)) for t in table["tokens"]]
 # KEY=value or "key": "value" where the key name implies a secret. Group 1
 # captures the key, the separator and any opening quote, so the replacement
 # preserves the original form instead of normalizing every pair to `key=`.
+# The name starts at a word boundary and is bounded on both sides of the
+# keyword: unbounded, the pattern retried from every position and backtracked
+# through the whole run of word characters, and "KEY" x 1000 took 38s.
 KV_PATTERN = _compile(table["kv"])
 
 

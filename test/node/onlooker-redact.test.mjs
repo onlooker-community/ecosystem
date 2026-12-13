@@ -20,7 +20,9 @@ const LIB = join(REPO_ROOT, 'scripts', 'lib');
 const { loadSecretPatterns, redactString, redactPayload } = await import(
   pathToFileURL(join(LIB, 'onlooker-redact.mjs')).href
 );
-const { buildCanonicalEvent } = await import(pathToFileURL(join(LIB, 'onlooker-event.mjs')).href);
+const { buildCanonicalEvent, mapHookInputToCanonical } = await import(
+  pathToFileURL(join(LIB, 'onlooker-event.mjs')).href
+);
 
 const PLACEHOLDER = '[REDACTED:secret]';
 const BEARER = 'Bearer ' + 'h'.repeat(24);
@@ -65,9 +67,26 @@ describe('redactString', () => {
       'just some prose about keys',
       'A_TOKEN=plainvalue B_TOKEN=' + PLACEHOLDER,
       'export API_KEY=' + 'k'.repeat(16) + ' && curl -H "Authorization: ' + BEARER + '"',
+      // Python folds these under IGNORECASE: U+017F long s, U+212A Kelvin sign.
+      'ſecret=abcdef',
+      'TOKEN=abcdef',
+      // Names longer than the 64-character bound on either side of the keyword.
+      `${'x'.repeat(70)}_KEY=abcdef`,
+      `MY_TOKEN_${'y'.repeat(70)}=abcdef`,
     ];
     const js = corpus.map((s) => redactString(s, patterns));
     assert.deepStrictEqual(js, pythonRedact(corpus));
+  });
+
+  it('redacts long unbroken input in well under a second', () => {
+    // The KV pattern used to retry from every position and backtrack through
+    // the whole run of word characters each time: 'KEY' x 1000 took 1.3s here
+    // and 38s in python, on the path every hook's event takes.
+    for (const s of ['a'.repeat(60000), 'KEY'.repeat(5000), 'x_KEY'.repeat(4000), `${'KEY'.repeat(5000)}=v`]) {
+      const start = performance.now();
+      redactString(s, patterns);
+      assert.ok(performance.now() - start < 250, `${s.slice(0, 12)}… took ${performance.now() - start}ms`);
+    }
   });
 
   it('redacts every shape', () => {
@@ -133,6 +152,28 @@ describe('loadSecretPatterns', () => {
     // the build rather than a user's session.
     assert.ok(existsSync(join(LIB, 'onlooker-secret-patterns.json')));
     assert.ok(existsSync(join(LIB, 'onlooker-redact.mjs')));
+  });
+});
+
+describe('summaries cut to a length', () => {
+  it('leave no fragment of a token that straddles the cut', () => {
+    // output_summary is cut at 1000 characters. Cutting first and redacting
+    // after left the head of a token too short for its pattern to match.
+    const head = `ghp_${'a'.repeat(24)}`;
+    const description = `${'x'.repeat(990)} ${head}`;
+    const mapped = mapHookInputToCanonical(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Agent',
+        session_id: 's-cut',
+        tool_input: { description },
+        tool_response: { success: true },
+      },
+      { onlookerDir: mkdtempSync(join(tmpdir(), 'redact-cut-')), plugin: 'onlooker' },
+    );
+    const summary = mapped.event.payload.output_summary;
+    assert.ok(!summary.includes('ghp_'), summary.slice(-40));
+    assert.ok(!summary.includes('aaaa'), summary.slice(-40));
   });
 });
 

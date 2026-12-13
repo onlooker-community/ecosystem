@@ -23,8 +23,11 @@ const DEFAULT_TABLE = new URL('./onlooker-secret-patterns.json', import.meta.url
 
 const cache = new Map();
 
+// `u` so that `i` folds case the way python's re does for str patterns:
+// without it JS misses "ſecret=" (U+017F) and a Kelvin-sign "TOKEN=", which
+// the python consumers catch.
 function compile(entry) {
-  return new RegExp(entry.pattern, `g${entry.flags === 'i' ? 'i' : ''}`);
+  return new RegExp(entry.pattern, `gu${entry.flags === 'i' ? 'i' : ''}`);
 }
 
 /** Load and compile the pattern table, once per path per process. Throws on a missing or invalid file. */

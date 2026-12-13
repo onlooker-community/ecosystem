@@ -13,7 +13,15 @@ turn_tracker_summarize_prompt() {
 	local summary
 	summary=$(printf '%s' "$prompt" | tr '\n' ' ' | sed 's/  */ /g' | sed 's/^ //;s/ $//')
 	if ((${#summary} > 200)); then
-		summary="${summary:0:200}…"
+		# Drop a word the cut lands inside. The emitter redacts after this, and
+		# the head of a cut token is too short for its pattern, so it would be
+		# written as-is (ONL-348). Without a space to back up to, the cut keeps
+		# 200 characters, enough for any pattern to match.
+		local cut="${summary:0:200}"
+		if [[ "${summary:200:1}" != " " && "$cut" == *" "* ]]; then
+			cut="${cut% *}"
+		fi
+		summary="${cut}…"
 	fi
 	printf '%s' "$summary"
 }
