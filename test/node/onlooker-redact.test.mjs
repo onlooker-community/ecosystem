@@ -43,7 +43,13 @@ const SHAPES = [
 function pythonRedact(strings) {
   const run = spawnSync(
     'bash',
-    ['-c', 'source "$1"; onlooker_redact_secrets "$2"', '_', join(LIB, 'onlooker-secret-patterns.sh'), JSON.stringify(strings)],
+    [
+      '-c',
+      'source "$1"; onlooker_redact_secrets "$2"',
+      '_',
+      join(LIB, 'onlooker-secret-patterns.sh'),
+      JSON.stringify(strings),
+    ],
     { encoding: 'utf8' },
   );
   assert.equal(run.status, 0, run.stderr);
