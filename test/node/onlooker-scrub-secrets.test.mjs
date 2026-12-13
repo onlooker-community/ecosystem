@@ -9,10 +9,14 @@ import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmdirSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -146,5 +150,51 @@ describe('onlooker-scrub-secrets', () => {
 
     writeFileSync(join(trackers, 'live-session'), '{}');
     assert.match(cli(dir, '--apply').stderr, /active/i);
+  });
+
+  it('keeps the structure of a valid JSON line that has no payload', () => {
+    // Redacting such a line as raw text let the KV pattern's \S+ run through
+    // the rest of the compact JSON and cut the line off.
+    const line = JSON.stringify({ command: `export API_KEY=${SECRET}`, other: 'x' });
+    const { log } = store(`${line}\n`);
+    scrubFile(log, { apply: true });
+    const parsed = JSON.parse(readFileSync(log, 'utf8'));
+    assert.equal(parsed.command, `export API_KEY=${PLACEHOLDER}`);
+    assert.equal(parsed.other, 'x');
+  });
+
+  it('leaves the bytes of unchanged lines alone, invalid UTF-8 included', () => {
+    const odd = Buffer.from([0x7b, 0x22, 0x78, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x22, 0x7d]); // {"x":"\xff\xfe"}
+    const { log } = store(Buffer.concat([odd, Buffer.from(`\n${DIRTY}\n`)]));
+    scrubFile(log, { apply: true });
+    const after = readFileSync(log);
+    assert.deepStrictEqual(after.subarray(0, odd.length), odd);
+    assert.ok(!after.toString('latin1').includes(SECRET));
+  });
+
+  it('rewrites the target of a symlinked log and keeps the link', () => {
+    const { dir, log } = store(`${DIRTY}\n`);
+    const real = join(dir, 'real-events.jsonl');
+    writeFileSync(real, readFileSync(log));
+    const link = join(dir, 'logs', 'linked.jsonl');
+    symlinkSync(real, link);
+    scrubFile(link, { apply: true });
+    assert.ok(lstatSync(link).isSymbolicLink());
+    assert.ok(!readFileSync(real, 'utf8').includes(SECRET));
+  });
+
+  it('respects the session-history lock and releases its own', () => {
+    const { dir } = store(`${CLEAN}\n`);
+    const history = join(dir, 'session-history', 'locked.jsonl');
+    writeFileSync(history, `${DIRTY}\n`);
+    // tool_history_append holds <file>.lock.d while it appends (portable-lock.sh).
+    mkdirSync(`${history}.lock.d`);
+    assert.throws(() => scrubFile(history, { apply: true, lockTimeoutMs: 100 }), /lock/);
+    assert.ok(readFileSync(history, 'utf8').includes(SECRET), 'a locked file is left alone');
+
+    rmdirSync(`${history}.lock.d`);
+    scrubFile(history, { apply: true, lockTimeoutMs: 100 });
+    assert.ok(!readFileSync(history, 'utf8').includes(SECRET));
+    assert.ok(!existsSync(`${history}.lock.d`), 'the scrub released its lock');
   });
 });

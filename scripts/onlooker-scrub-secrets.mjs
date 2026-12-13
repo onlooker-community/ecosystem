@@ -9,26 +9,33 @@
 // DRY RUN BY DEFAULT. Without --apply it reports what it would change and
 // writes nothing.
 //
-// Run --apply with no Claude Code session open. Appends take no lock, and a
-// hook that already has the log open keeps appending to the old file after the
-// rename, so a line written in that window is lost. The scrub re-reads until
-// the file stops growing before it renames, which narrows the window but
-// cannot close it. It warns when a session tracker was touched recently.
+// Run --apply with no Claude Code session open. Session-history appends take a
+// lock, and the scrub holds it, so those files are safe either way. Appends to
+// the main log take none: a hook that already has it open keeps appending to
+// the old file after the rename, so a line written in that window is lost. The
+// scrub re-reads until the file stops growing before it renames, which narrows
+// the window but cannot close it. It warns when a session tracker was touched
+// recently.
 //
 // Usage:
 //   node scripts/onlooker-scrub-secrets.mjs [--dir <path>] [--apply] [--json]
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
+  rmdirSync,
   statSync,
   unlinkSync,
-  writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { loadSecretPatterns, redactPayload, redactString } from './lib/onlooker-redact.mjs';
 
 // A tracker touched this recently means a session may still be writing.
@@ -36,33 +43,75 @@ import { loadSecretPatterns, redactPayload, redactString } from './lib/onlooker-
 // presence says nothing.
 const ACTIVE_WINDOW_MS = 10 * 60 * 1000;
 
+// How long to wait for a writer's lock before leaving the file for a later run.
+// portable-lock.sh treats a lock older than 5s as abandoned, so waiting longer
+// would only race the writer that breaks it.
+const LOCK_TIMEOUT_MS = 5000;
+const NEWLINE = 0x0a;
+
 function scrubLine(line, patterns) {
   let parsed;
   try {
     parsed = JSON.parse(line);
   } catch {
-    parsed = undefined;
+    // A torn line (ONL-301) is text, not JSON: redact it as text and otherwise
+    // leave it as it was. A torn line can hold a secret as well as any other.
+    const { text, count } = redactString(line, patterns);
+    return { line: text, count };
   }
   if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && 'payload' in parsed) {
     const { payload, count } = redactPayload(parsed.payload, patterns);
     if (count === 0) return { line, count };
     return { line: JSON.stringify({ ...parsed, payload, redacted: true }), count };
   }
-  // A torn line (ONL-301) or anything else that is not an event: redact it as
-  // text and otherwise leave it as it was.
-  const { text, count } = redactString(line, patterns);
-  return { line: text, count };
+  // Valid JSON that is not an event. Redacted as a value, never as raw text:
+  // compact JSON has no spaces, so the KV pattern's \S+ would run through the
+  // rest of the line and cut it off.
+  const { payload, count } = redactPayload(parsed, patterns);
+  return { line: count === 0 ? line : JSON.stringify(payload), count };
+}
+
+// Split on newline bytes, not characters, so a line the scrub does not change
+// goes back out byte for byte, invalid UTF-8 included.
+function splitLines(buf) {
+  const lines = [];
+  let start = 0;
+  for (let i = buf.indexOf(NEWLINE); i !== -1; i = buf.indexOf(NEWLINE, start)) {
+    lines.push(buf.subarray(start, i));
+    start = i + 1;
+  }
+  // Bytes after the last newline are a line no writer can finish in the new
+  // file, since its writer holds the old one.
+  return { lines, partial: start < buf.length ? buf.subarray(start) : null };
 }
 
 // Read the whole file, then keep reading whatever was appended since until the
-// size holds still. Returns the bytes read.
+// size holds still.
 function readSettled(path, beforeRename) {
   let content = readFileSync(path);
   beforeRename?.();
   for (;;) {
-    const size = statSync(path).size;
-    if (size === content.length) return content;
+    if (statSync(path).size === content.length) return content;
     content = readFileSync(path);
+  }
+}
+
+// The lock tool_history_append takes around each session-history append
+// (portable-lock.sh: mkdir of "<file>.lock.d"). Holding it from the first read
+// to the rename closes the append race for session history. The main log's
+// writers take no lock, so there it only keeps two scrubs apart.
+function acquireLock(lockdir, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      mkdirSync(lockdir);
+      return () => rmdirSync(lockdir);
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      if (Date.now() >= deadline) throw new Error(`lock held at ${lockdir}; left for a later run`);
+      Atomics.wait(pause, 0, 0, 20);
+    }
   }
 }
 
@@ -70,50 +119,66 @@ function readSettled(path, beforeRename) {
  * Scrub one JSONL file. Returns {path, lines, lines_changed, substitutions,
  * partial_lines}. Writes only with `apply` and only when something changed.
  *
+ * A symlink is followed: its target is rewritten and the link is kept.
+ *
  * `beforeRename` is a test hook: it runs after the first read, standing in for
  * a hook that appends while the scrub works.
  */
-export function scrubFile(path, { apply = false, patterns = loadSecretPatterns(), beforeRename } = {}) {
-  const content = readSettled(path, apply ? beforeRename : undefined).toString('utf8');
-  const pieces = content.split('\n');
-  // split leaves '' after a trailing newline; anything else is a line no writer
-  // can finish in the new file, since its writer holds the old one.
-  const tail = pieces.pop();
-  const partial = tail !== '' ? 1 : 0;
-  if (partial) pieces.push(tail);
+export function scrubFile(
+  path,
+  { apply = false, patterns = loadSecretPatterns(), beforeRename, lockTimeoutMs = LOCK_TIMEOUT_MS } = {},
+) {
+  const release = apply ? acquireLock(`${path}.lock.d`, lockTimeoutMs) : () => {};
+  try {
+    const target = realpathSync(path);
+    const { lines, partial } = splitLines(readSettled(target, apply ? beforeRename : undefined));
+    if (partial) lines.push(partial);
 
-  let linesChanged = 0;
-  let substitutions = 0;
-  const out = pieces.map((line) => {
-    if (line === '') return line;
-    const result = scrubLine(line, patterns);
-    if (result.count > 0) {
+    let linesChanged = 0;
+    let substitutions = 0;
+    const out = lines.map((bytes) => {
+      if (bytes.length === 0) return bytes;
+      const result = scrubLine(bytes.toString('utf8'), patterns);
+      if (result.count === 0) return bytes;
       linesChanged += 1;
       substitutions += result.count;
+      return Buffer.from(result.line, 'utf8');
+    });
+
+    const report = {
+      path,
+      lines: lines.filter((l) => l.length > 0).length,
+      lines_changed: linesChanged,
+      substitutions,
+      partial_lines: partial ? 1 : 0,
+    };
+    if (!apply || (linesChanged === 0 && !partial)) return report;
+
+    const mode = statSync(target).mode & 0o777;
+    const tmp = join(dirname(target), `.${basename(target)}.scrub-${process.pid}`);
+    try {
+      const fd = openSync(tmp, 'w', mode);
+      try {
+        for (const bytes of out) {
+          writeSync(fd, bytes);
+          writeSync(fd, NEWLINE_BYTE);
+        }
+      } finally {
+        closeSync(fd);
+      }
+      chmodSync(tmp, mode);
+      renameSync(tmp, target);
+    } catch (err) {
+      if (existsSync(tmp)) unlinkSync(tmp);
+      throw err;
     }
-    return result.line;
-  });
-
-  const report = {
-    path,
-    lines: pieces.filter((l) => l !== '').length,
-    lines_changed: linesChanged,
-    substitutions,
-    partial_lines: partial,
-  };
-  if (!apply || (linesChanged === 0 && partial === 0)) return report;
-
-  const tmp = `${path}.scrub-${process.pid}`;
-  try {
-    writeFileSync(tmp, `${out.join('\n')}\n`, { mode: statSync(path).mode & 0o777 });
-    chmodSync(tmp, statSync(path).mode & 0o777);
-    renameSync(tmp, path);
-  } catch (err) {
-    if (existsSync(tmp)) unlinkSync(tmp);
-    throw err;
+    return report;
+  } finally {
+    release();
   }
-  return report;
 }
+
+const NEWLINE_BYTE = Buffer.from([NEWLINE]);
 
 function targets(dir) {
   const files = [];
