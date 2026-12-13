@@ -111,6 +111,17 @@ _on_demand_libs() {
 	[ -z "$missing" ] || { echo "sources it but does not vendor it: $missing"; return 1; }
 }
 
+@test "every plugin that vendors onlooker-secret-patterns.sh vendors its json" {
+	# The guard above keys on `source` lines, and nothing sources a JSON file,
+	# so a plugin could carry the lib without the patterns it reads (ONL-348).
+	local missing="" f
+	for f in "${REPO_ROOT}"/plugins/*/scripts/lib/onlooker-secret-patterns.sh; do
+		[ -f "$f" ] || continue
+		[ -f "${f%.sh}.json" ] || missing+="${f#"${REPO_ROOT}/"} "
+	done
+	[ -z "$missing" ] || { echo "no sibling json: $missing"; return 1; }
+}
+
 @test "every vendored on-demand lib is byte-identical to its canonical copy" {
 	local drifted="" lib d
 	while IFS= read -r lib; do

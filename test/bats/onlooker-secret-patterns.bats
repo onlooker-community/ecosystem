@@ -187,6 +187,44 @@ _detect_one() {
 	[ "$(printf '%s' "$output" | jq -c 'map(.kinds)')" = '[["github_token"],[],[]]' ]
 }
 
+@test "fails closed when the pattern file is missing" {
+	# The patterns live in onlooker-secret-patterns.json beside the lib. A copy
+	# of the lib without it must emit nothing rather than pass text through.
+	local lone="${BATS_TEST_TMPDIR}/lone"
+	mkdir -p "$lone"
+	cp "${REPO_ROOT}/scripts/lib/onlooker-secret-patterns.sh" "$lone/"
+
+	local sample payload
+	sample="AKIA""0123456789ABCDEF"
+	payload=$(jq -cn --arg s "$sample" '[$s]')
+
+	run bash -c "source '${lone}/onlooker-secret-patterns.sh'
+		onlooker_redact_secrets '${payload}' 2>/dev/null"
+	[ -z "$output" ] || return 1
+	run bash -c "source '${lone}/onlooker-secret-patterns.sh'
+		onlooker_detect_secrets '${payload}' 2>/dev/null"
+	[ -z "$output" ]
+}
+
+@test "redacting already-redacted text reports zero count" {
+	# The scrub and the emitter both set redacted:true from the count, so a
+	# second pass over clean text must report nothing (ONL-348).
+	local sample first second
+	for sample in "AKIA""0123456789ABCDEF" "API_KEY=""iiiiiiiiiiiiiiii"; do
+		first=$(_redact_one "$sample")
+		second=$(onlooker_redact_secrets "$(jq -cn --arg s "$first" '[$s]')")
+		[ "$(printf '%s' "$second" | jq -r '.[0].count')" = "0" ] || return 1
+		[ "$(printf '%s' "$second" | jq -r '.[0].redacted')" = "$first" ] || return 1
+	done
+}
+
+@test "a line mixing a new and an already-redacted pair counts once" {
+	local result
+	result=$(onlooker_redact_secrets "$(jq -cn '["A_TOKEN=plainvalue B_TOKEN=[REDACTED:secret]"]')")
+	[ "$(printf '%s' "$result" | jq -r '.[0].count')" = "1" ]
+	[ "$(printf '%s' "$result" | jq -r '.[0].redacted')" = "A_TOKEN=[REDACTED:secret] B_TOKEN=[REDACTED:secret]" ]
+}
+
 @test "detection fails closed: no python3 means empty stdout" {
 	local shim="${BATS_TEST_TMPDIR}/nopython"
 	mkdir -p "$shim"

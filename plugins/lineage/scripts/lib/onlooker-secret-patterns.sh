@@ -6,6 +6,10 @@
 # historian is the plugin that stores whole session transcripts. Two shapes
 # reached disk verbatim for as long as both copies existed (ONL-167).
 #
+# The patterns themselves live in onlooker-secret-patterns.json beside this
+# file, vendored with it. The event emitter (onlooker-redact.mjs) reads the
+# same table, so the shell lib, its python, and the JS redactor share one list.
+#
 # Conservative by design: false positives are acceptable, false negatives are
 # the failure mode that matters. Bearer matches case-insensitively on the
 # scheme name because RFC 6750 defines it that way and both cases occur.
@@ -41,33 +45,39 @@
 _onlooker_secret_patterns_run() {
 	local mode="$1"
 	local inputs="${2:-[]}"
+	# Beside this file, wherever it is vendored. The emitter's JS redactor
+	# reads the same file, so the two cannot drift (ONL-348).
+	local table
+	table="$(dirname "${BASH_SOURCE[0]}")/onlooker-secret-patterns.json"
 
-	python3 - "$mode" "$inputs" <<'PY'
+	python3 - "$mode" "$inputs" "$table" <<'PY'
 import json, re, sys
 
 mode = sys.argv[1]
 inputs = json.loads(sys.argv[2] or "[]")
 
-PLACEHOLDER = "[REDACTED:secret]"
+# A missing or malformed table raises here, before anything is printed, which
+# is the fail-closed path: no stdout at all.
+with open(sys.argv[3], encoding="utf-8") as fh:
+    table = json.load(fh)
 
-# (kind, pattern). Order is load-bearing: sk-ant- precedes the bare sk- so an
-# Anthropic key is labeled by the more specific pattern, and every specific
-# shape precedes bearer so `Bearer ghp_...` is a github_token.
-TOKEN_PATTERNS = [
-    ("aws_access_key_id", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),   # all five kinds
-    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b")),
-    ("openai_key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
-    ("bearer_token", re.compile(r"(?i:Bearer)\s+[A-Za-z0-9._\-+/=]{20,}")),
-]
+
+def _compile(entry):
+    return re.compile(entry["pattern"], re.IGNORECASE if entry.get("flags") == "i" else 0)
+
+
+PLACEHOLDER = table["placeholder"]
+
+# (kind, pattern). Order is load-bearing, and the JSON keeps it: sk-ant-
+# precedes the bare sk- so an Anthropic key is labeled by the more specific
+# pattern, and every specific shape precedes bearer so `Bearer ghp_...` is a
+# github_token.
+TOKEN_PATTERNS = [(t["kind"], _compile(t)) for t in table["tokens"]]
 
 # KEY=value or "key": "value" where the key name implies a secret. Group 1
 # captures the key, the separator and any opening quote, so the replacement
 # preserves the original form instead of normalizing every pair to `key=`.
-KV_PATTERN = re.compile(
-    r'([A-Za-z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD)[A-Za-z0-9_]*"?\s*[:=]\s*"?)\S+',
-    re.IGNORECASE,
-)
+KV_PATTERN = _compile(table["kv"])
 
 
 def redact(text):
@@ -78,10 +88,21 @@ def redact(text):
         if found:
             count += len(found)
             out = pat.sub(PLACEHOLDER, out)
-    kv = list(KV_PATTERN.finditer(out))
-    if kv:
-        count += len(kv)
-        out = KV_PATTERN.sub(lambda m: m.group(1) + PLACEHOLDER, out)
+
+    # Counted per match, and only when the match actually changes: a pair
+    # whose value is already the placeholder matches again but rewrites to
+    # itself, and counting it would mark clean text as redacted.
+    kv_changed = 0
+
+    def _kv(m):
+        nonlocal kv_changed
+        replacement = m.group(1) + PLACEHOLDER
+        if replacement != m.group(0):
+            kv_changed += 1
+        return replacement
+
+    out = KV_PATTERN.sub(_kv, out)
+    count += kv_changed
     return {"redacted": out, "count": count}
 
 
