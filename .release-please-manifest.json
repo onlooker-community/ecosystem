@@ -1,5 +1,5 @@
 {
-  ".": "0.91.0",
+  ".": "0.91.1",
   "plugins/archivist": "0.10.12",
   "plugins/tribunal": "1.11.2",
   "plugins/echo": "0.13.8",
@@ -9,12 +9,12 @@
   "plugins/scribe": "0.11.11",
   "plugins/counsel": "0.13.10",
   "plugins/warden": "0.8.9",
-  "plugins/customs": "0.3.5",
+  "plugins/customs": "0.3.6",
   "plugins/librarian": "0.34.2",
   "plugins/curator": "0.8.7",
-  "plugins/historian": "0.13.8",
+  "plugins/historian": "0.13.9",
   "plugins/assayer": "1.7.8",
   "plugins/bursar": "0.9.9",
-  "plugins/lineage": "0.10.7",
+  "plugins/lineage": "0.10.8",
   "plugins/inspector": "0.11.4"
 }
