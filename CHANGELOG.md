@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.91.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.3...ecosystem-v0.91.0) (2026-12-13)
+
+
+### Features
+
+* **marketplace:** group plugins by category in /plugin :card_index_dividers: ([#671](https://github.com/onlooker-community/ecosystem/issues/671)) ([03ca506](https://github.com/onlooker-community/ecosystem/commit/03ca5066233ba21f4da16f43228355b97c4ce173))
+
+## [0.90.3](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.2...ecosystem-v0.90.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **scribe:** drop a dependency field Claude Code never read :link: ([#672](https://github.com/onlooker-community/ecosystem/issues/672)) ([603c08a](https://github.com/onlooker-community/ecosystem/commit/603c08abaf19e092a22cfab125ddb9064069972c))
+
 ## [0.90.2](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.90.1...ecosystem-v0.90.2) (2026-12-12)
 
 

@@ -96,6 +96,8 @@ Add the marketplace, then install the plugins you want:
 
 `ecosystem` is the substrate the other plugins emit their events through — install it first. Installing a plugin enables it; tune it under its namespace key in `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` (global) or `.claude/settings.json` (per-project). See [ADR-004](docs/adr/004-plugin-config-with-settings-overlay.md) for the configuration model.
 
+Before installing, check [Data and cost](docs/data-and-cost.md). It lists what each plugin keeps on disk, what it sends to a model and how often, and how to turn each down.
+
 ### Onlooker CLI
 
 The companion CLI reads the shared event log for cross-session reporting:
@@ -146,7 +148,7 @@ Hooks emit [canonical Onlooker events](https://github.com/onlooker-community/sch
 1. Create `plugins/<name>/` with `.claude-plugin/plugin.json`, `config.json`, and `hooks/hooks.json`.
 2. Emit only through `scripts/lib/onlooker-event.mjs`, and register your event types in `@onlooker-community/schema` first.
 3. Store artifacts under `${ONLOOKER_DIR:-$HOME/.onlooker}/<name>/<project-key>/` — never hardcode the path.
-4. Register the plugin in `.claude-plugin/marketplace.json`, `release-please-config.json`, and `.release-please-manifest.json`.
+4. Register the plugin in `.claude-plugin/marketplace.json`, `release-please-config.json`, and `.release-please-manifest.json`. Its marketplace entry needs a `category` matching its section above: `substrate`, `memory`, `quality`, `safety`, `cost`, or `observability`.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org); releases are automated with [release-please](https://github.com/googleapis/release-please) per plugin.
 
