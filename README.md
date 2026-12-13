@@ -96,6 +96,8 @@ Add the marketplace, then install the plugins you want:
 
 `ecosystem` is the substrate the other plugins emit their events through — install it first. Installing a plugin enables it; tune it under its namespace key in `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` (global) or `.claude/settings.json` (per-project). See [ADR-004](docs/adr/004-plugin-config-with-settings-overlay.md) for the configuration model.
 
+Before installing, check [Data and cost](docs/data-and-cost.md). It lists what each plugin keeps on disk, what it sends to a model and how often, and how to turn each down.
+
 ### Onlooker CLI
 
 The companion CLI reads the shared event log for cross-session reporting:

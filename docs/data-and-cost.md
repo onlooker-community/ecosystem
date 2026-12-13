@@ -1,0 +1,144 @@
+# Data and cost
+
+What each Onlooker plugin writes to disk, what it sends to a model, and how often. Read this before installing a plugin, especially one that keeps transcript content or calls a model on every turn.
+
+Everything here was read from the code and each plugin's `config.json`. The source column names the file to check when you want the detail, or when you suspect this page has fallen behind the code.
+
+## The short version
+
+- **Nothing is sent to Onlooker.** No plugin posts to onlooker.dev or to any Onlooker service. The only network traffic is model calls, historian's embedding host, and one `git ls-remote` (see [Other network traffic](#other-network-traffic)).
+- **Model calls go through your own Claude Code account**, as nested `claude -p` sessions. The content reaches the same provider your session already talks to. The cost is real, though: each call uses your plan or API usage. Warden is the one exception (see below).
+- **Everything else stays on your machine**, under `$ONLOOKER_DIR`, which defaults to `~/.onlooker/`.
+- **Several stores are never pruned**, including the shared event log. See [Retention](#retention).
+
+## At a glance
+
+| Plugin | Calls a model | Keeps transcript or file content on disk | Off switch for its model calls |
+|--------|---------------|------------------------------------------|--------------------------------|
+| ecosystem | No | Commands and prompt excerpts, in the event log | — |
+| archivist | Yes, on each compaction | Model-written summaries of the transcript | Disable the plugin |
+| librarian | Yes, at session end | Summaries passed on from archivist | Disable the plugin |
+| curator | No | No | — |
+| historian | No (local embedder) | Yes, redacted transcript chunks | `historian.embedder.backend: "none"` |
+| scribe | Yes, at stop | First prompt, intent documents | Disable the plugin |
+| cartographer | Yes, daily and on `CLAUDE.md` edits | Excerpts of instruction files | Disable the plugin |
+| tribunal | Only when you opt in or run `/tribunal` | Verdicts; `/tribunal` keeps actor output | `tribunal.stop_hook.enabled` (off by default) |
+| echo | Only when you run its scripts | Measurement results | No hooks |
+| assayer | Yes, at stop when you claim a result | Claims, and Bash commands in events | Disable the plugin |
+| inspector | No | Lint output in events | — |
+| compass | Yes, before writes | No | Disable the plugin |
+| warden | Sometimes, on a weak threat match | A threat snippet while the gate is closed | `warden.escalation.enabled: false` |
+| customs | No | No (secret kinds and hosts only) | — |
+| governor | No | No (token estimates) | — |
+| bursar | No | No (spend estimates) | — |
+| lineage | No | Yes, the added content of every change | Disable the plugin |
+| counsel | Yes, weekly | No (event types and counts) | Disable the plugin |
+
+"Disable the plugin" means there is no config key for it today. Use `/plugin` to turn the whole plugin off.
+
+## Model calls
+
+Every nested call runs `claude -p` with hooks, MCP servers, setting sources and auto-memory turned off, so a nested session can't start more calls of its own. All default to Haiku 4.5 unless noted. Each model is configurable under the key shown.
+
+| Plugin | When | Calls per firing | What it sends | Model key | Source |
+|--------|------|------------------|---------------|-----------|--------|
+| archivist | `PreCompact`, manual or automatic | 1 | The last 60,000 bytes of the raw transcript, tool calls and results included. Not redacted. | `archivist.extraction.model` | `plugins/archivist/scripts/hooks/archivist-extract.sh` |
+| librarian | `SessionEnd`, in the background, only when archivist wrote something new | 1 per new artifact to classify, plus 1 per artifact to turn into a lesson, within a 10-minute budget | The artifact's summary, detail and file list, plus up to 16,000 characters of your `MEMORY.md` index lines | `librarian.classifier.model`, `librarian.lesson_transform.model` | `plugins/librarian/scripts/lib/librarian-classify-worker.sh` |
+| librarian (auto-jury) | Off by default (`librarian.lesson_auto.enabled`) | 2 per jury, at most 1 jury per scan | A lesson candidate | `librarian.lesson_auto.judge_model` | `plugins/librarian/scripts/lib/librarian-lesson-auto.sh` |
+| scribe | `Stop`, in the background, once the session has 3+ turns and 5+ new turns since the last run | 1 | The first 40,000 characters of user and assistant text, with tool blocks dropped. Not redacted. | `scribe.evaluator.model` | `plugins/scribe/scripts/lib/scribe-extract.sh` |
+| cartographer | `SessionStart` at most once per `audit_interval_hours` (24), and after every edit to a file named `CLAUDE.md` | Up to 3 | The full text of every `CLAUDE.md`, `AGENTS.md` and `.claude/rules/*.md` it finds, plus your global ones. No size cap. | `cartographer.extraction.model`, `cartographer.synthesis.model` | `plugins/cartographer/scripts/lib/cartographer-analyze.sh` |
+| compass | `PreToolUse` on Write, Edit and MultiEdit, and on Bash commands that look like writes. At most 3 checks per turn, skipped during a 120-second cooldown per file | 5 in parallel, so up to 15 per turn | The tool, path, up to 800 characters of the latest assistant text, and up to 2,000 characters of what is being written or run. Your latest message only if `transcript.user_turn_chars_max` is above 0. | `compass.evaluator.model` | `plugins/compass/scripts/lib/compass-gate.sh` |
+| assayer | `Stop`, when the final message contains a claim-like word ("pass", "fixed", "built") | 1 | The final assistant message, up to 6,000 characters. The commands it checks claims against stay local. | `assayer.evaluation.model` | `plugins/assayer/scripts/assayer-audit.sh` |
+| counsel | `SessionStart`, in the background, when the project's brief is older than 7 days and the log has 10+ events. Also on `/counsel` | 1 | Event types, plugin names, timestamps and session IDs from the last 30 days, up to 60,000 characters. Payloads are dropped, so no prompts, commands or paths. The log is machine-wide, so one project's brief draws on every repo's events. | `counsel.evaluator.model` | `plugins/counsel/scripts/lib/counsel-reader.sh` |
+| tribunal (Stop gate) | `Stop`, only with `tribunal.stop_hook.enabled: true`, and only when the session left edited files dirty | 1, on **Opus 4.7** | The last 30,000 bytes of the raw transcript, not redacted, plus a `git diff --stat` | `tribunal.judges.model` | `plugins/tribunal/scripts/hooks/tribunal-stop-gate.sh` |
+| tribunal (`/tribunal`) | Only when you run it | Per round: 1 actor (Sonnet 4.6), 2 judges and 1 meta-judge (Opus 4.7). Up to 3 rounds, so up to 12 subagent runs | Your task and the work so far, as in-session subagents | agent frontmatter, `tribunal.judges.model` | `plugins/tribunal/skills/tribunal/SKILL.md` |
+| echo | Only when you run `scripts/measure-*.sh` by hand | 10+ per file measured | The whole file being measured | `echo.evaluation.model` | `plugins/echo/scripts/measure-judge-spread.sh` |
+
+### Warden is different
+
+Warden's escalation doesn't use `claude -p`. It calls the Anthropic API directly with `curl`, using the `ANTHROPIC_API_KEY` environment variable. That means:
+
+- It is billed to whoever owns that key, not to your Claude Code login.
+- Without the key it makes no call at all, and relies on its pattern scan alone.
+- When it does escalate, it sends 3 requests in parallel, each carrying up to 20,000 characters of the fetched page or file. That content has control characters and delimiter tags stripped, but secrets are not redacted.
+- It escalates only when a `WebFetch` or `Read` result gets a weak pattern match. Clean content and strong matches never reach the model.
+
+`warden.escalation.enabled: false` turns it off. A known bug ([ONL-347](https://linear.app/onlooker/issue/ONL-347)) makes these responses fail on stock macOS, so there escalation currently costs requests without changing any verdicts.
+
+## What's stored
+
+### The shared event log
+
+Every plugin writes events to `logs/onlooker-events.jsonl` through the ecosystem plugin. Know what's in it:
+
+- **Bash commands, in full**, with the working directory and exit code. A secret typed into a command is in the log.
+- **WebFetch URLs, in full.**
+- **The first 200 characters of each prompt**, with newlines collapsed.
+- **File paths, line ranges and sizes** for reads and writes. **Never file contents.**
+- Subagent descriptions, skill arguments, and the names of memory files that were recalled.
+- A random `machine_id` stored on your machine, stamped on every event.
+
+Nothing in the log is redacted. Some plugins add more: assayer's contradiction events include a Bash command and 240 characters of its output, and inspector's failure events include up to 4,096 bytes of lint output.
+
+Source: `scripts/lib/onlooker-event.mjs`, `scripts/lib/turn-tracker.sh`.
+
+### Per-plugin stores
+
+All paths are under `$ONLOOKER_DIR`. `<key>` is the project key derived from your git remote.
+
+| Plugin | Where | What |
+|--------|-------|------|
+| ecosystem | `logs/`, `session-history/`, `session-trackers/` | The event log, hook timing records, and a per-session copy of each session's events |
+| archivist | `archivist/<key>/` | Decisions, dead ends and open questions as written by the model; git commit messages and changed-file lists |
+| librarian | `librarian/<key>/` | Memory proposals and lesson candidates. Writes to your Claude Code memory directory only when you accept a proposal in `/librarian`. |
+| curator | `curator/<key>/` | Findings: memory file names and short matched phrases |
+| historian | `historian/<key>/sessions/` | Chunks of user and assistant text with tool calls dropped, secrets replaced with `[REDACTED:secret]`, and an embedding for each |
+| scribe | `scribe/sessions/`, `scribe/<key>/` | Your first prompt in a session (up to 1,000 characters) and the intent document for each session. Copied into the repo's `docs/decisions/` only if `scribe.output.mirror_to_project` is true. |
+| cartographer | `cartographer/<key>/` | Findings, including excerpts from your instruction files |
+| tribunal | `tribunal/<key>/` | Verdicts; for `/tribunal`, each round's actor output, verbatim |
+| echo | `echo/` | Samples and statistics from manual measurement runs |
+| assayer | `assayer/<key>/` | The claims it checked and their verdicts |
+| inspector | `inspector/baselines/` | File paths and git blob hashes, not contents |
+| compass | `compass/sessions/` | Check counts, cooldowns and circuit-breaker state |
+| warden | `warden/sessions/<sid>/` | While the gate is closed: the source, the matched pattern and a snippet of up to 240 characters. Removed by `/warden clear`. |
+| customs | — | Events only: which kind of secret and which hosts, never the secret itself |
+| governor | `governance/ledgers/` | Estimated tokens and cost per subagent spawn |
+| bursar | `bursar/projects/<key>/`, `bursar/sessions/` | Estimated spend per session, taken from governor |
+| lineage | `lineage/<key>/changes.jsonl` | For every change: the added content (secrets redacted, up to 4,000 characters per snippet), the path, and the session and transcript it came from |
+| counsel | `counsel/<key>/briefs/` | The weekly briefs |
+
+Historian's and lineage's secret redaction both use the shared pattern list in `scripts/lib/onlooker-secret-patterns.sh`. It catches known secret formats, not everything sensitive. Add `[historian:skip]` to a message to keep historian from indexing it.
+
+### Retention
+
+The ecosystem plugin's storage cleanup runs at session end, at most once a day (`storage_gc.enabled`, `storage_gc.retention_days`). It deletes only what's on its list:
+
+| Store | Kept for |
+|-------|----------|
+| `session-trackers/`, `lineage-baselines/` | 48 hours |
+| `session-history/`, `scribe/sessions/`, `bursar/sessions/`, `compass/sessions/` | 90 days (`storage_gc.retention_days`) |
+| `historian/<key>/sessions/` | 365 days (`historian.indexing.retention_days`), applied by historian itself |
+| Everything else, including `logs/`, `lineage/`, `archivist/`, `librarian/`, `tribunal/`, `counsel/`, `governance/` and `bursar/projects/` | Forever |
+
+The event log is never rotated or trimmed, so it grows for as long as the plugins run. Delete or archive files under `$ONLOOKER_DIR` yourself when you want them gone. Plugins recreate what they need.
+
+Source: `scripts/onlooker-store-prune.mjs`, `scripts/hooks/storage-gc.sh`.
+
+## Other network traffic
+
+| What | When | Off switch |
+|------|------|-----------|
+| ecosystem runs `git ls-remote` against the marketplace's origin to see whether your installed plugins are current | In the background at session start, at most every 6 hours (`plugin_currency.probe_ttl_hours`) | `plugin_currency.enabled: false` |
+| historian sends text to its embedding host, `http://127.0.0.1:11434` (a local Ollama) by default. At session end it sends redacted transcript chunks. On each prompt of 60+ characters it sends **the raw prompt, not redacted**, up to 6,000 characters (at most 5 times a session, 60 seconds apart) | Session end and prompt submit | `historian.embedder.backend: "none"` or `historian.retrieval.enabled: false`. If you point `historian.embedder.ollama.host` at another machine, this text goes there. |
+| librarian syncs lessons with `onlooker sync` | Only if `librarian.lesson_sync.auto` is true (off by default), at most hourly | Leave `lesson_sync.auto` off |
+
+Schemas are never fetched at runtime. Event validation is local, and only runs when `ONLOOKER_VALIDATE=1` is set.
+
+## Turning things down
+
+Config keys go in `settings.json` under the plugin's name. See [Configuration](../README.md#configuration).
+
+- **Fewest model calls:** leave tribunal's Stop gate off (the default), set `warden.escalation.enabled: false`, and don't install compass, cartographer, scribe, archivist, librarian, assayer or counsel. None of those seven has a key that stops its calls today.
+- **Less sent per call:** `compass.context_chars_max` and `compass.transcript.prior_turn_chars_max` (a Bash command is still sent at 0, since it is the thing being judged), `archivist.extraction.transcript_tail_chars`, `scribe.capture.transcript_chars_max`, `assayer.final_message_chars`, `warden.scan.max_content_chars`.
+- **Fewer calls:** raise `cartographer.audit_interval_hours` or `counsel.synthesis_interval_days`, and lower `compass.max_checks_per_turn`.
+- **Less on disk:** lower `storage_gc.retention_days` and `historian.indexing.retention_days`, set `lineage.max_snippet_chars`, and set `warden.scan.store_snippet` to false.
