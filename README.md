@@ -1,7 +1,6 @@
 # Onlooker Ecosystem
 
-[![Test](https://github.com/onlooker-community/ecosystem/actions/workflows/test.yml/badge.svg)](https://github.com/onlooker-community/ecosystem/actions/workflows/test.yml)
-[![Coverage](https://github.com/onlooker-community/ecosystem/actions/workflows/coverage.yml/badge.svg)](https://github.com/onlooker-community/ecosystem/actions/workflows/coverage.yml)
+[![CI](https://github.com/onlooker-community/ecosystem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/onlooker-community/ecosystem/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Plugins](https://img.shields.io/badge/plugins-17-8A2BE2)](#plugins)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://www.conventionalcommits.org)
@@ -141,16 +140,9 @@ npm run test:ci         # shellcheck + bats + schema + lint
 
 Tests live under `test/bats/` and `test/node/` and use an isolated temp home, so nothing writes to your real `~/.onlooker/`.
 
-Hooks emit [canonical Onlooker events](https://github.com/onlooker-community/schema) via `scripts/lib/onlooker-event.mjs`; shared bash helpers live in `scripts/lib/`. New event types must be registered in `@onlooker-community/schema` before a plugin emits them — the emitter validates the envelope.
+Hooks emit [canonical Onlooker events](https://github.com/onlooker-community/schema) via `scripts/lib/onlooker-event.mjs`; shared bash helpers live in `scripts/lib/`. New event types must be registered in `@onlooker-community/schema` before a plugin emits them. The test suite validates every event against the schema, and CI checks against the published schemas. The emitter itself doesn't validate at runtime ([ADR-005](docs/adr/005-runtime-emitter-fails-open.md)).
 
-### Adding a plugin
-
-1. Create `plugins/<name>/` with `.claude-plugin/plugin.json`, `config.json`, and `hooks/hooks.json`.
-2. Emit only through `scripts/lib/onlooker-event.mjs`, and register your event types in `@onlooker-community/schema` first.
-3. Store artifacts under `${ONLOOKER_DIR:-$HOME/.onlooker}/<name>/<project-key>/` — never hardcode the path.
-4. Register the plugin in `.claude-plugin/marketplace.json`, `release-please-config.json`, and `.release-please-manifest.json`. Its marketplace entry needs a `category` matching its section above: `substrate`, `memory`, `quality`, `safety`, `cost`, or `observability`.
-
-Commits follow [Conventional Commits](https://www.conventionalcommits.org); releases are automated with [release-please](https://github.com/googleapis/release-please) per plugin.
+To add a plugin, open a pull request, or learn how releases work, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
