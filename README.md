@@ -1,7 +1,6 @@
 # Onlooker Ecosystem
 
-[![Test](https://github.com/onlooker-community/ecosystem/actions/workflows/test.yml/badge.svg)](https://github.com/onlooker-community/ecosystem/actions/workflows/test.yml)
-[![Coverage](https://github.com/onlooker-community/ecosystem/actions/workflows/coverage.yml/badge.svg)](https://github.com/onlooker-community/ecosystem/actions/workflows/coverage.yml)
+[![CI](https://github.com/onlooker-community/ecosystem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/onlooker-community/ecosystem/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Plugins](https://img.shields.io/badge/plugins-17-8A2BE2)](#plugins)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://www.conventionalcommits.org)
