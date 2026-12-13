@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { redactPayload } from './onlooker-redact.mjs';
 
 // Canonical event-type constants, inlined rather than imported from
 // @onlooker-community/schema so this emitter has ZERO runtime dependencies.
@@ -112,6 +113,11 @@ export function buildCanonicalEvent({
   project,
   project_basis,
 }) {
+  // Redacted first, before the machine id or a sequence number is taken: a
+  // missing pattern table throws here, and the event is dropped rather than
+  // written unredacted (ONL-348, ADR-007).
+  const redaction = redactPayload(payload);
+
   // Envelope assembly inlined from @onlooker-community/schema's createEvent so
   // emission needs no external package. The schema is the source of truth for
   // this shape; CI validates against it (see test/node/schema-*.test.mjs).
@@ -125,8 +131,8 @@ export function buildCanonicalEvent({
     session_id,
     sequence: nextSequence(onlookerDir),
     event_type,
-    payload,
-    redacted: false,
+    payload: redaction.payload,
+    redacted: redaction.count > 0,
   };
   if (adapter_id !== undefined) event.adapter_id = adapter_id;
   if (cost_usd !== undefined) event.cost_usd = cost_usd;
