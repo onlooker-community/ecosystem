@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.11](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.10...scribe-v0.11.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* **scribe:** drop a dependency field Claude Code never read :link: ([#672](https://github.com/onlooker-community/ecosystem/issues/672)) ([603c08a](https://github.com/onlooker-community/ecosystem/commit/603c08abaf19e092a22cfab125ddb9064069972c))
+
 ## [0.11.10](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.9...scribe-v0.11.10) (2026-12-11)
 
 
