@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Event log reader for Counsel.
 #
-# Reads $ONLOOKER_EVENTS_LOG and returns a filtered, summarized view of
-# the last N days suitable for passing to the synthesis prompt.
+# Reads $ONLOOKER_EVENTS_LOG, with the monthly segments the store prune rotates
+# it into (ONL-349), and returns a filtered, summarized view of the last N days
+# suitable for passing to the synthesis prompt.
 #
 # Exposes:
 #   counsel_read_events <lookback_days> <chars_max>
@@ -10,6 +11,9 @@
 #
 #   counsel_sources_from_events <events_json>
 #     Echoes a JSON array of CounselSource strings present in the event batch.
+
+# shellcheck source=log-segments.sh
+source "$(dirname "${BASH_SOURCE[0]}")/log-segments.sh"
 
 # Event-type prefix -> CounselSource, as DATA rather than control flow.
 #
@@ -86,13 +90,14 @@ counsel_window_summary() {
 	local log_path="${ONLOOKER_EVENTS_LOG:-${ONLOOKER_DIR:-$HOME/.onlooker}/logs/onlooker-events.jsonl}"
 	local empty='{"window":{"from":"","to":"","events":0,"sessions":0},"by_type":{},"by_day":{}}'
 
-	[[ -f "$log_path" ]] || { printf '%s' "$empty"; return 0; }
-
 	local cutoff_ts summary
 	cutoff_ts=$(_counsel_cutoff_ts "$lookback_days")
 
+	# pipefail so an unreadable log fails the summary instead of reading as an
+	# empty one and reporting zero events. No log at all is an empty stream.
 	# `add` on an empty array yields null, hence the `// {}` on both maps.
-	summary=$(jq -nRc --arg cutoff "$cutoff_ts" '
+	summary=$(set -o pipefail
+		onlooker_log_cat "$log_path" "$lookback_days" | jq -nRc --arg cutoff "$cutoff_ts" '
 		[ inputs
 		  | (try fromjson catch empty)
 		  | objects
@@ -112,7 +117,7 @@ counsel_window_summary() {
 		    by_day:  ($ev | group_by(.timestamp[0:10])
 		                  | map({ (.[0].timestamp[0:10]): length }) | add // {})
 		  }
-	' "$log_path" 2>/dev/null) || return 1
+	' 2>/dev/null) || return 1
 
 	[[ -z "$summary" || "$summary" == "null" ]] && summary="$empty"
 	printf '%s' "$summary"
@@ -141,7 +146,6 @@ counsel_read_events() {
 	local chars_max="${2:-60000}"
 
 	local log_path="${ONLOOKER_EVENTS_LOG:-${ONLOOKER_DIR:-$HOME/.onlooker}/logs/onlooker-events.jsonl}"
-	[[ -f "$log_path" ]] || { printf ''; return 0; }
 
 	local cutoff_ts
 	cutoff_ts=$(_counsel_cutoff_ts "$lookback_days")
@@ -177,7 +181,7 @@ counsel_read_events() {
 	# and guarantees the result is valid JSONL for counsel_count_events.
 	local summary
 	summary=$(set +o pipefail
-		jq -nRrc --arg cutoff "$cutoff_ts" '
+		onlooker_log_cat "$log_path" "$lookback_days" | jq -nRrc --arg cutoff "$cutoff_ts" '
 			inputs |
 			(try fromjson catch empty) |
 			objects |
@@ -189,7 +193,7 @@ counsel_read_events() {
 				ts:      .timestamp,
 				session: (.session_id // "")
 			}
-		' "$log_path" 2>/dev/null \
+		' 2>/dev/null \
 			| tail -c "$chars_max" \
 			| jq -Rc 'fromjson? // empty' 2>/dev/null
 	) || summary=""

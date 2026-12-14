@@ -36,7 +36,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { loadSecretPatterns, redactPayload, redactString } from './lib/onlooker-redact.mjs';
+import { loadSecretPatterns, redactEventLine } from './lib/onlooker-redact.mjs';
 
 // A tracker touched this recently means a session may still be writing.
 // Trackers themselves linger for 48h (onlooker-store-prune.mjs), so their mere
@@ -48,28 +48,6 @@ const ACTIVE_WINDOW_MS = 10 * 60 * 1000;
 // would only race the writer that breaks it.
 const LOCK_TIMEOUT_MS = 5000;
 const NEWLINE = 0x0a;
-
-function scrubLine(line, patterns) {
-  let parsed;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    // A torn line (ONL-301) is text, not JSON: redact it as text and otherwise
-    // leave it as it was. A torn line can hold a secret as well as any other.
-    const { text, count } = redactString(line, patterns);
-    return { line: text, count };
-  }
-  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && 'payload' in parsed) {
-    const { payload, count } = redactPayload(parsed.payload, patterns);
-    if (count === 0) return { line, count };
-    return { line: JSON.stringify({ ...parsed, payload, redacted: true }), count };
-  }
-  // Valid JSON that is not an event. Redacted as a value, never as raw text:
-  // compact JSON has no spaces, so the KV pattern's \S+ would run through the
-  // rest of the line and cut it off.
-  const { payload, count } = redactPayload(parsed, patterns);
-  return { line: count === 0 ? line : JSON.stringify(payload), count };
-}
 
 // Split on newline bytes, not characters, so a line the scrub does not change
 // goes back out byte for byte, invalid UTF-8 included.
@@ -138,7 +116,7 @@ export function scrubFile(
     let substitutions = 0;
     const out = lines.map((bytes) => {
       if (bytes.length === 0) return bytes;
-      const result = scrubLine(bytes.toString('utf8'), patterns);
+      const result = redactEventLine(bytes.toString('utf8'), patterns);
       if (result.count === 0) return bytes;
       linesChanged += 1;
       substitutions += result.count;

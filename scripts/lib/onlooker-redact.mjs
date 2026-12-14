@@ -114,3 +114,30 @@ export function redactPayload(payload, patterns = loadSecretPatterns()) {
   };
   return { payload: walk(payload), count };
 }
+
+/**
+ * Redact one stored JSONL line of the event log. Returns {line, count}; the
+ * line comes back unchanged when nothing matched. Shared by the secret scrub
+ * and the log rotation, which re-reads every line it moves into a segment.
+ */
+export function redactEventLine(line, patterns = loadSecretPatterns()) {
+  let parsed;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    // A torn line (ONL-301) is text, not JSON: redact it as text and otherwise
+    // leave it as it was. A torn line can hold a secret as well as any other.
+    const { text, count } = redactString(line, patterns);
+    return { line: text, count };
+  }
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && 'payload' in parsed) {
+    const { payload, count } = redactPayload(parsed.payload, patterns);
+    if (count === 0) return { line, count };
+    return { line: JSON.stringify({ ...parsed, payload, redacted: true }), count };
+  }
+  // Valid JSON that is not an event. Redacted as a value, never as raw text:
+  // compact JSON has no spaces, so the KV pattern's \S+ would run through the
+  // rest of the line and cut it off.
+  const { payload, count } = redactPayload(parsed, patterns);
+  return { line: count === 0 ? line : JSON.stringify(payload), count };
+}

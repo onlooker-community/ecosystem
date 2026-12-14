@@ -149,6 +149,29 @@ _seed_old_tracker() {
   [ -f "${ONLOOKER_DIR}/session-history/inside.jsonl" ]
 }
 
+@test "the configured logs_retention_days is the one the log rotation applies" {
+  local month
+  month=$(relative_iso_days_ago 200); month="${month:0:7}"
+  mkdir -p "${PROJECT_REPO}/.claude" "${ONLOOKER_DIR}/logs"
+  printf '%s\n' '{"storage_gc":{"logs_retention_days":400}}' > "${PROJECT_REPO}/.claude/settings.json"
+  printf 'x\n' | gzip -c > "${ONLOOKER_DIR}/logs/onlooker-events.${month}.jsonl.gz"
+
+  _run_hook
+  _await_report || return 1
+  [ -f "${ONLOOKER_DIR}/logs/onlooker-events.${month}.jsonl.gz" ]
+}
+
+@test "without config, log segments past 90 days are deleted" {
+  local month
+  month=$(relative_iso_days_ago 200); month="${month:0:7}"
+  mkdir -p "${ONLOOKER_DIR}/logs"
+  printf 'x\n' | gzip -c > "${ONLOOKER_DIR}/logs/onlooker-events.${month}.jsonl.gz"
+
+  _run_hook
+  _await_report || return 1
+  [ ! -f "${ONLOOKER_DIR}/logs/onlooker-events.${month}.jsonl.gz" ]
+}
+
 @test "a non-numeric retention_days falls back to 90, not to deleting everything" {
   mkdir -p "${PROJECT_REPO}/.claude"
   printf '%s\n' '{"storage_gc":{"retention_days":"never"}}' > "${PROJECT_REPO}/.claude/settings.json"

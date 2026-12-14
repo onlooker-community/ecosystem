@@ -16,17 +16,21 @@
 //
 // Usage:
 //   node scripts/onlooker-store-prune.mjs [--dir <path>]
-//     [--scratch-max-age-hours <n>] [--retention-days <n>] [--dry-run] [--json]
+//     [--scratch-max-age-hours <n>] [--retention-days <n>]
+//     [--logs-retention-days <n>] [--log-settle-ms <n>] [--dry-run] [--json]
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { rotateLogs } from './lib/onlooker-log-rotate.mjs';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 // Explicit allowlist. A denylist would silently swallow any store added later,
 // and this script deletes files. Anything not named here is never touched —
-// historian, lineage, archivist, librarian, curator, buffer.db, and logs/.
+// historian, lineage, archivist, librarian, curator, and buffer.db. logs/ is
+// not a store of per-session files; it is rotated into monthly segments by
+// lib/onlooker-log-rotate.mjs (ONL-349).
 const STORES = [
   { name: 'session-trackers', segments: ['session-trackers'], policy: 'scratch' },
   { name: 'session-history', segments: ['session-history'], policy: 'retention' },
@@ -41,6 +45,8 @@ function parseArgs(argv) {
     dir: process.env.ONLOOKER_DIR || join(homedir(), '.onlooker'),
     scratchMaxAgeHours: 48,
     retentionDays: 90,
+    logsRetentionDays: 90,
+    logSettleMs: 2000,
     dryRun: false,
     json: false,
     help: false,
@@ -50,12 +56,15 @@ function parseArgs(argv) {
     if (a === '--dir') out.dir = argv[++i];
     else if (a === '--scratch-max-age-hours') out.scratchMaxAgeHours = Number(argv[++i]);
     else if (a === '--retention-days') out.retentionDays = Number(argv[++i]);
+    else if (a === '--logs-retention-days') out.logsRetentionDays = Number(argv[++i]);
+    else if (a === '--log-settle-ms') out.logSettleMs = Number(argv[++i]);
     else if (a === '--dry-run') out.dryRun = true;
     else if (a === '--json') out.json = true;
     else if (a === '--help') {
       process.stdout.write(
         'Usage: onlooker-store-prune.mjs [--dir <path>] [--scratch-max-age-hours <n>]\n' +
-          '       [--retention-days <n>] [--dry-run] [--json]\n',
+          '       [--retention-days <n>] [--logs-retention-days <n>] [--log-settle-ms <n>]\n' +
+          '       [--dry-run] [--json]\n',
       );
       out.help = true;
       return out;
@@ -138,11 +147,16 @@ function pruneStore(root, store, opts, now) {
   return result;
 }
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv);
   if (opts.help) return;
   const now = Date.now();
   const stores = STORES.map((s) => pruneStore(opts.dir, s, opts, now));
+  const logs = await rotateLogs(
+    opts.dir,
+    { retentionDays: opts.logsRetentionDays, settleMs: opts.logSettleMs, dryRun: opts.dryRun },
+    now,
+  );
   const totals = stores.reduce(
     (acc, s) => ({
       scanned: acc.scanned + s.scanned,
@@ -151,7 +165,7 @@ function main() {
     }),
     { scanned: 0, deleted: 0, reclaimedBytes: 0 },
   );
-  const report = { root: opts.dir, dryRun: opts.dryRun, stores, totals };
+  const report = { root: opts.dir, dryRun: opts.dryRun, stores, logs, totals };
 
   if (opts.json) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
@@ -160,6 +174,12 @@ function main() {
     for (const s of stores) {
       process.stdout.write(
         `${s.name.padEnd(20)} scanned ${String(s.scanned).padStart(7)}  ${verb} ${String(s.deleted).padStart(7)}  ${(s.reclaimedBytes / 1e6).toFixed(1)}MB\n`,
+      );
+    }
+    for (const l of logs) {
+      const rotated = l.rotated ? `${opts.dryRun ? 'would rotate' : `rotated ${l.linesRotated} lines`}` : 'not rotated';
+      process.stdout.write(
+        `logs/${l.name.padEnd(15)} ${rotated}  ${verb} ${l.segmentsDeleted} segment(s)  ${(l.reclaimedBytes / 1e6).toFixed(1)}MB\n`,
       );
     }
     process.stdout.write(
@@ -172,4 +192,4 @@ function main() {
   // main() lets the write flush and exits 0 on its own.
 }
 
-main();
+await main();

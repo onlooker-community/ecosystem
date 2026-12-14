@@ -20,6 +20,7 @@
     "interval_hours": 24,
     "scratch_max_age_hours": 48,
     "retention_days": 90,
-    "_note": "scripts/hooks/storage-gc.sh runs scripts/onlooker-store-prune.mjs at SessionEnd at most once per interval_hours, detached. scratch_max_age_hours applies to session-trackers and lineage-baselines; retention_days to session-history, scribe/sessions, bursar/sessions and compass/sessions. Durable memory (historian, lineage, archivist, librarian, curator) and logs/ are never touched; historian applies its own retention_days. The last run report is storage-gc/last-run.json."
+    "_note": "scripts/hooks/storage-gc.sh runs scripts/onlooker-store-prune.mjs at SessionEnd at most once per interval_hours, detached. scratch_max_age_hours applies to session-trackers and lineage-baselines; retention_days to session-history, scribe/sessions, bursar/sessions and compass/sessions. logs/onlooker-events.jsonl and logs/hook-health.jsonl are split into monthly gzip segments once they hold a past month, and a segment is deleted once its whole month is older than logs_retention_days. Durable memory (historian, lineage, archivist, librarian, curator) is never touched; historian applies its own retention_days. The last run report is storage-gc/last-run.json.",
+    "logs_retention_days": 90
   }
 }

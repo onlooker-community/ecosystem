@@ -58,10 +58,11 @@
 //   2  setup/usage error
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 // This checker reads the SHIPPED config of the plugins in this repo, which is
 // not the same place as the project being checked — --project can point
@@ -213,14 +214,46 @@ function globToRegExp(glob) {
   }
 }
 
-function scanJsonl(path, cutoffMs, onRecord) {
-  if (!existsSync(path)) return false;
-  let text;
+// The live log plus what the store prune rotated out of it (ONL-349): monthly
+// gzip segments, then any rotation in progress, the same order as
+// scripts/lib/log-segments.sh. A segment whose whole month ended before the
+// cutoff is skipped unread.
+function logFiles(path, cutoffMs) {
+  const dir = dirname(path);
+  const base = basename(path, '.jsonl');
+  const cutoffMonth = new Date(cutoffMs).toISOString().slice(0, 7);
+  let names = [];
   try {
-    text = readFileSync(path, 'utf8');
+    names = readdirSync(dir).sort();
   } catch {
-    return false;
+    return [];
   }
+  const segRe = new RegExp(`^${base}\\.(\\d{4}-\\d{2})\\.jsonl\\.gz$`);
+  const segments = names.filter((n) => segRe.test(n) && segRe.exec(n)[1] >= cutoffMonth).map((n) => join(dir, n));
+  const rotating = names
+    .filter((n) => n.startsWith(`${base}.rotating-`) && n.endsWith('.jsonl'))
+    .map((n) => join(dir, n));
+  return [...segments, ...rotating, ...(existsSync(path) ? [path] : [])];
+}
+
+function scanJsonl(path, cutoffMs, onRecord) {
+  const files = logFiles(path, cutoffMs);
+  if (files.length === 0) return false;
+  let read = false;
+  for (const file of files) {
+    let text;
+    try {
+      text = file.endsWith('.gz') ? gunzipSync(readFileSync(file)).toString('utf8') : readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    read = true;
+    scanText(text, cutoffMs, onRecord);
+  }
+  return read;
+}
+
+function scanText(text, cutoffMs, onRecord) {
   for (const line of text.split('\n')) {
     if (!line) continue;
     let rec;
@@ -233,7 +266,6 @@ function scanJsonl(path, cutoffMs, onRecord) {
     if (Number.isFinite(ts) && ts < cutoffMs) continue;
     onRecord(rec);
   }
-  return true;
 }
 
 const args = parseArgs(process.argv);
