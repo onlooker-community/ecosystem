@@ -18,9 +18,18 @@
 #   2. An unmatched quote left over removes everything to the end.
 #   3. Split on && || ; | and newline (longest alternative first).
 #   4. Trim, drop empty segments, cut each to 512 characters.
+#   5. After quote removal and before splitting, a `<<` (a heredoc) drops
+#      everything from the next newline to the end of the string.
+#   6. After quote removal, a `#` at the start of a word (the start of the
+#      string, or after whitespace) drops everything up to, not including,
+#      the end of its line. Applied before rule 5, so a `<<` inside a comment
+#      opens nothing, as in bash.
+# ANSI-C $'...' quoting is not handled: a known limit.
 def cue_segments:
   gsub("\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'"; "")
   | sub("[\"'][\\s\\S]*\\z"; "")
+  | gsub("(?<p>\\A|\\s)#[^\n]*"; .p)
+  | sub("(?<h><<[^\n]*)\n[\\s\\S]*\\z"; .h)
   | [ splits("&&|\\|\\||;|\\||\n")
       | sub("\\A\\s+"; "")
       | sub("\\s+\\z"; "")
