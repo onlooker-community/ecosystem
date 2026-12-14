@@ -16,6 +16,7 @@
     "compass.check.passed",
     "compass.check.skipped",
     "counsel.brief.generated",
+    "cue.lesson.shown",
     "curator.finding.broken_index",
     "curator.finding.date_decayed",
     "curator.finding.orphaned_memory",
