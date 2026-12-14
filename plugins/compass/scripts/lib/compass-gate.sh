@@ -413,7 +413,15 @@ compass_run_gate() {
 	# ---- Rule 5: context minimum -------------------------------------
 	local min_context_chars
 	min_context_chars=$(compass_config_int '.compass.min_context_chars' 80)
-	local context_len="${#context}"
+	# An Edit's context is framed in <old_text>/<new_text> tags (ONL-345). The
+	# minimum is about how much is being written, so the frame doesn't count.
+	local measured="$context" tag
+	if [[ "$operation" == "edit" ]]; then
+		for tag in "${_COMPASS_EDIT_TAGS[@]}"; do
+			measured="${measured//"$tag"/}"
+		done
+	fi
+	local context_len="${#measured}"
 	if (( context_len < min_context_chars )); then
 		compass_emit_event "compass.check.skipped" \
 			"$(jq -n --arg r "insufficient_context" --arg f "$file_path" \
