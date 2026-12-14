@@ -91,6 +91,28 @@ compass_sanitize() {
 	printf '%s' "$s"
 }
 
+# Like compass_sanitize, but a cut keeps both ends: the first quarter and the
+# last three quarters of max_chars, with a note where the middle was.
+#
+# For the user's message. A pasted report, log or spec followed by "do this"
+# puts the request at the end, where a head cut lands; a request followed by a
+# paste puts it at the start (ONL-345).
+compass_sanitize_ends() {
+	local input="$1"
+	local max_chars="${2:-0}"
+
+	local s
+	s=$(compass_sanitize "$input" 0)
+	if [[ "$max_chars" -le 0 || "${#s}" -le "$max_chars" ]]; then
+		printf '%s' "$s"
+		return
+	fi
+	local head=$(( max_chars / 4 ))
+	local tail=$(( max_chars - head ))
+	printf '%s\n[compass cut %d characters here]\n%s' \
+		"${s:0:head}" "$(( ${#s} - max_chars ))" "${s:${#s}-tail}"
+}
+
 # The tags that frame an Edit's two excerpts. They stay off
 # _COMPASS_STRIP_SEQUENCES, because the gate sanitizes the framed context and
 # would strip the frame; compass_edit_context strips them from the text itself.

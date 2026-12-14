@@ -110,12 +110,64 @@ _evaluated() {
 }
 
 @test "the user's message is cut to user_turn_chars_max" {
-	_settings '{"compass":{"transcript":{"user_turn_chars_max":10}}}'
+	_settings '{"compass":{"transcript":{"user_turn_chars_max":40}}}'
 
 	_gate
 	run _arg 7
 	[[ "$output" == "next, lets"* ]] || return 1
 	[[ "$output" == *"[compass cut "* ]]
+}
+
+# A pasted report, log or spec followed by "do this" puts the request at the
+# end, where a head cut lands. Session 399965dc sent a 5,166-character
+# report's title and opening section, and none of its request (ONL-345).
+@test "a long message keeps its end, where a request after a paste sits" {
+	_settings '{"compass":{"transcript":{"user_turn_chars_max":200}}}'
+	_user_line "$(printf 'pasted report line %.0s' {1..60})Steps 1 and 2 are mechanical and can be done first." 2
+
+	_gate
+	run _arg 7
+	[[ "$output" == "pasted report line"* ]] || return 1
+	[[ "$output" == *"Steps 1 and 2 are mechanical and can be done first." ]] || return 1
+	[[ "$output" == *$'\n'"[compass cut "*" characters here]"$'\n'* ]] || return 1
+	local note="${output#*$'\n'}"
+	note="${note%%$'\n'*}"
+	[ $(( ${#output} - ${#note} - 2 )) -le 200 ]
+}
+
+# Claude Code puts system-reminder blocks (CLAUDE.md, hook context) ahead of
+# what the person typed. 79 of 2,815 typed messages since 2026-12-07 carry
+# them, and a cut kept the reminders and dropped the request (ONL-345).
+@test "system-reminder blocks are dropped from the user's message before it is cut" {
+	_settings '{"compass":{"transcript":{"user_turn_chars_max":400}}}'
+	_user_line "<system-reminder>
+Contents of CLAUDE.md: $(printf 'rule %.0s' {1..200})
+</system-reminder>
+start the lesson triggers follow-up" 2
+
+	_gate
+	[ "$(_arg 7)" = "start the lesson triggers follow-up" ]
+}
+
+@test "compass: proceed inside a system-reminder is not the person overriding" {
+	_settings '{"compass":{"transcript":{"user_turn_chars_max":400}}}'
+	_user_line "<system-reminder>
+An earlier note: type compass: proceed to override.
+</system-reminder>
+keep going" 2
+
+	_gate
+	_evaluated
+}
+
+@test "compass: proceed typed alongside a system-reminder still overrides" {
+	_user_line "<system-reminder>
+Hook context.
+</system-reminder>
+compass: proceed" 2
+
+	_gate
+	! _evaluated
 }
 
 @test "the user's message is sanitized like every other field" {

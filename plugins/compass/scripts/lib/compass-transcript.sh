@@ -37,6 +37,29 @@ _compass_transcript_extract_text() {
 	' 2>/dev/null
 }
 
+# Echo a message's text without its <system-reminder> blocks, trimmed.
+#
+# Claude Code puts system-reminder blocks (CLAUDE.md, hook context) ahead of
+# what the person typed: 79 of 2,815 typed messages from 2026-12-07 on carry
+# them. Left in, a cut kept the reminders and dropped the request, and a
+# reminder quoting "compass: proceed" read as the person overriding (ONL-345).
+# An unclosed block runs to the end.
+compass_strip_system_reminders() {
+	local s="$1" open="<system-reminder>" close="</system-reminder>" rest
+	while [[ "$s" == *"$open"* ]]; do
+		rest="${s#*"$open"}"
+		if [[ "$rest" == *"$close"* ]]; then
+			s="${s%%"$open"*}${rest#*"$close"}"
+		else
+			s="${s%%"$open"*}"
+		fi
+	done
+	# Trim surrounding whitespace.
+	s="${s#"${s%%[![:space:]]*}"}"
+	s="${s%"${s##*[![:space:]]}"}"
+	printf '%s' "$s"
+}
+
 # Return the role for a transcript line, falling back to .message.role.
 #
 # Only a conversation line has a role. Since 2026-11 Claude Code also writes

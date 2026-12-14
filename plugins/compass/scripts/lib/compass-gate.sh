@@ -360,6 +360,9 @@ compass_run_gate() {
 	if [[ -n "$user_turn_line" ]]; then
 		user_turn_text=$(_compass_transcript_extract_text "$user_turn_line") \
 			|| user_turn_text=""
+		# What the person typed, without the system-reminders Claude Code puts
+		# ahead of it, for both the override and the user request (ONL-345).
+		user_turn_text=$(compass_strip_system_reminders "$user_turn_text")
 		turn_id=$(printf '%s' "$user_turn_line" | jq -r '.uuid // empty' 2>/dev/null) \
 			|| turn_id=""
 	fi
@@ -482,7 +485,7 @@ compass_run_gate() {
 	local user_turn_chars_max user_request=""
 	user_turn_chars_max=$(compass_config_int '.compass.transcript.user_turn_chars_max' 0)
 	if (( user_turn_chars_max > 0 )) && [[ -n "$user_turn_text" ]]; then
-		user_request=$(compass_sanitize "$user_turn_text" "$user_turn_chars_max")
+		user_request=$(compass_sanitize_ends "$user_turn_text" "$user_turn_chars_max")
 	fi
 
 	# ---- Symbolic skip layer -----------------------------------------
