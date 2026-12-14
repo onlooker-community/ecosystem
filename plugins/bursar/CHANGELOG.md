@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.10](https://github.com/onlooker-community/ecosystem/compare/bursar-v0.9.9...bursar-v0.9.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ecosystem:** rotate logs/ into monthly segments and expire them :scissors: ([#680](https://github.com/onlooker-community/ecosystem/issues/680)) ([4bea50b](https://github.com/onlooker-community/ecosystem/commit/4bea50b4407128e9995009e80e504e7417c0cf32))
+
 ## [0.9.9](https://github.com/onlooker-community/ecosystem/compare/bursar-v0.9.8...bursar-v0.9.9) (2026-11-22)
 
 

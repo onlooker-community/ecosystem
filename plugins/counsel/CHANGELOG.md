@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.11](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.10...counsel-v0.13.11) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ecosystem:** rotate logs/ into monthly segments and expire them :scissors: ([#680](https://github.com/onlooker-community/ecosystem/issues/680)) ([4bea50b](https://github.com/onlooker-community/ecosystem/commit/4bea50b4407128e9995009e80e504e7417c0cf32))
+
 ## [0.13.10](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.9...counsel-v0.13.10) (2026-12-09)
 
 
