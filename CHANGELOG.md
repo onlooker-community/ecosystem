@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.2](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.1...ecosystem-v0.91.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ecosystem:** rotate logs/ into monthly segments and expire them :scissors: ([#680](https://github.com/onlooker-community/ecosystem/issues/680)) ([4bea50b](https://github.com/onlooker-community/ecosystem/commit/4bea50b4407128e9995009e80e504e7417c0cf32))
+
 ## [0.91.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.0...ecosystem-v0.91.1) (2026-12-13)
 
 
