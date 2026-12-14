@@ -66,10 +66,12 @@ case "$TOOL_NAME" in
 		;;
 	Edit)
 		FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // ""' 2>/dev/null) || FILE_PATH=""
-		# Context: the old_string + new_string gives meaningful signal about what's changing.
+		# Context: the old_string and new_string, as two tagged excerpts cut to
+		# fit the same limit the gate applies (ONL-345).
 		_old_str=$(printf '%s' "$INPUT" | jq -r '.tool_input.old_string // ""' 2>/dev/null) || _old_str=""
 		_new_str=$(printf '%s' "$INPUT" | jq -r '.tool_input.new_string // ""' 2>/dev/null) || _new_str=""
-		CONTEXT="Replacing: ${_old_str} With: ${_new_str}"
+		CONTEXT=$(compass_edit_context "$_old_str" "$_new_str" \
+			"$(compass_config_int '.compass.context_chars_max' 2000)")
 		OPERATION="edit"
 		;;
 	MultiEdit)

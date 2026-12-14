@@ -28,6 +28,11 @@
 #     this gate into a no-op. Pinned by test/bats/gate-block-contract.bats.
 #   - To allow: write nothing to stdout.
 
+# A user message this short or shorter is a reply, and goes to the evaluator
+# with the assistant message it answers. "yes please", "go ahead with option
+# 2" and "sounds good, do it" fit; a request that explains itself rarely does.
+_COMPASS_SHORT_REPLY_CHARS=200
+
 # -----------------------------------------------------------------------
 # Helper: update session state (turn_check_count, circuit_breaker).
 # -----------------------------------------------------------------------
@@ -360,6 +365,9 @@ compass_run_gate() {
 	if [[ -n "$user_turn_line" ]]; then
 		user_turn_text=$(_compass_transcript_extract_text "$user_turn_line") \
 			|| user_turn_text=""
+		# What the person typed, without the system-reminders Claude Code puts
+		# ahead of it, for both the override and the user request (ONL-345).
+		user_turn_text=$(compass_strip_system_reminders "$user_turn_text")
 		turn_id=$(printf '%s' "$user_turn_line" | jq -r '.uuid // empty' 2>/dev/null) \
 			|| turn_id=""
 	fi
@@ -413,7 +421,15 @@ compass_run_gate() {
 	# ---- Rule 5: context minimum -------------------------------------
 	local min_context_chars
 	min_context_chars=$(compass_config_int '.compass.min_context_chars' 80)
-	local context_len="${#context}"
+	# An Edit's context is framed in <old_text>/<new_text> tags (ONL-345). The
+	# minimum is about how much is being written, so the frame doesn't count.
+	local measured="$context" tag
+	if [[ "$operation" == "edit" ]]; then
+		for tag in "${_COMPASS_EDIT_TAGS[@]}"; do
+			measured="${measured//"$tag"/}"
+		done
+	fi
+	local context_len="${#measured}"
 	if (( context_len < min_context_chars )); then
 		compass_emit_event "compass.check.skipped" \
 			"$(jq -n --arg r "insufficient_context" --arg f "$file_path" \
@@ -474,7 +490,20 @@ compass_run_gate() {
 	local user_turn_chars_max user_request=""
 	user_turn_chars_max=$(compass_config_int '.compass.transcript.user_turn_chars_max' 0)
 	if (( user_turn_chars_max > 0 )) && [[ -n "$user_turn_text" ]]; then
-		user_request=$(compass_sanitize "$user_turn_text" "$user_turn_chars_max")
+		user_request=$(compass_sanitize_ends "$user_turn_text" "$user_turn_chars_max")
+	fi
+
+	# A short reply goes with the assistant message it answers: "yes please"
+	# says nothing on its own, and by the time a write runs the prior turn is
+	# narration, not the question (ONL-345). Cut like the prior turn, and not
+	# sent when it is the prior turn.
+	local answered_turn=""
+	if [[ -n "$user_request" ]] && (( prior_turn_chars_max > 0 )) \
+		&& (( ${#user_turn_text} <= _COMPASS_SHORT_REPLY_CHARS )); then
+		answered_turn=$(compass_read_answered_turn "$transcript_path")
+		[[ -n "$answered_turn" ]] \
+			&& answered_turn=$(compass_sanitize "$answered_turn" "$prior_turn_chars_max")
+		[[ "$answered_turn" == "$sent_prior_turn" ]] && answered_turn=""
 	fi
 
 	# ---- Symbolic skip layer -----------------------------------------
@@ -511,7 +540,8 @@ compass_run_gate() {
 	local eval_result eval_exit
 	eval_result=$(compass_evaluate \
 		"$tool_name" "$sanitized_path" "$operation" \
-		"$sent_prior_turn" "$sanitized_context" "$session_id" "$user_request")
+		"$sent_prior_turn" "$sanitized_context" "$session_id" "$user_request" \
+		"$answered_turn")
 	eval_exit=$?
 
 	local decision confidence stddev primary_concern rationale
