@@ -277,6 +277,48 @@ _jq_calls() { wc -l <"${BATS_TEST_TMPDIR}/jq-calls" | tr -d ' '; }
 	[ ! -f "$ONLOOKER_EVENTS_LOG" ]
 }
 
+# _path_without_realpath: a PATH holding every tool the hook could need and
+# no realpath (a minimal Linux image, or macOS before 13).
+_path_without_realpath() {
+	local bin="${BATS_TEST_TMPDIR}/no-realpath-bin" dir f name
+	mkdir -p "$bin"
+	local IFS=:
+	for dir in $PATH; do
+		[ -d "$dir" ] || continue
+		for f in "$dir"/*; do
+			[ -x "$f" ] && [ -f "$f" ] || continue
+			name="${f##*/}"
+			[ "$name" = "realpath" ] && continue
+			[ -e "${bin}/${name}" ] || ln -s "$f" "${bin}/${name}"
+		done
+	done
+	printf '%s' "$bin"
+}
+
+@test "without realpath on PATH a file trigger still shows, through a symlinked root" {
+	_arm "$REPO" "$(_file_lesson)"
+	ln -s "$REPO" "${BATS_TEST_TMPDIR}/link"
+	input="$(_edit "${BATS_TEST_TMPDIR}/link/packages/db/src/schema.ts")"
+	bin="$(_path_without_realpath)"
+	[ ! -e "${bin}/realpath" ]
+	PATH="$bin" run bash -c 'command -v realpath'
+	[ "$status" -ne 0 ] || return 1
+	PATH="$bin" run "$HOOK" <<<"$input"
+	[ "$status" -eq 0 ]
+	[[ "$(_context)" == *"your edit to packages/db/src/schema.ts"* ]] || return 1
+	[ "$(_event_count)" = "1" ]
+}
+
+@test "without realpath a file in a directory that does not exist shows nothing" {
+	_arm "$REPO" "$(_file_lesson)"
+	input="$(_edit "${REPO}/packages/nope/schema.ts")"
+	bin="$(_path_without_realpath)"
+	PATH="$bin" run "$HOOK" <<<"$input"
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	[ "$(_event_count)" = "0" ]
+}
+
 # A large Bash command (a heredoc, a pasted log) must not cost seconds on every
 # call of an armed session: jq's global regexes are quadratic in the input.
 _now_ms() { jq -n 'now * 1000 | floor'; }

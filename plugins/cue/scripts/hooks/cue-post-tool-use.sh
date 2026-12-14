@@ -60,7 +60,18 @@ ARMED="${SESSION_DIR}/armed.json"
 
 if [[ "$KIND" == "file" ]]; then
 	[[ "$TOOL_TARGET" == /* ]] || hook_health_exit 0
-	SUBJECT=$(realpath "$TOOL_TARGET" 2>/dev/null) || hook_health_exit 0
+	if command -v realpath >/dev/null 2>&1; then
+		SUBJECT=$(realpath "$TOOL_TARGET" 2>/dev/null) || hook_health_exit 0
+	else
+		# No realpath (a minimal image): resolve the parent directory the way
+		# the arming worker does, with cd and pwd -P, and append the basename.
+		_dir="${TOOL_TARGET%/*}"
+		_base="${TOOL_TARGET##*/}"
+		[[ -n "$_dir" ]] || _dir="/"
+		[[ -n "$_base" ]] || hook_health_exit 0
+		_dir=$(cd "$_dir" 2>/dev/null && pwd -P) || hook_health_exit 0
+		SUBJECT="${_dir%/}/${_base}"
+	fi
 	[[ -n "$SUBJECT" ]] || hook_health_exit 0
 else
 	[[ -n "$TOOL_COMMAND" ]] || hook_health_exit 0
