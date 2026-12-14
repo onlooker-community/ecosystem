@@ -16,8 +16,9 @@ PostToolUse hook checks the call against that file:
   and made relative to the repository root. A file outside the repository, or a
   path containing a newline, never matches.
 - A **command trigger** matches a segment of the command. Quoted text is
-  removed first, then the command is split on `&&`, `||`, `;`, `|` and
-  newlines, so `echo "pnpm generate:migrations"` does not match.
+  removed first, heredoc bodies and comments are dropped, then the command is
+  split on `&&`, `||`, `;`, `|` and newlines, so
+  `echo "pnpm generate:migrations"` does not match.
 
 The matcher is the same one onlooker runs in JavaScript. The shared vectors in
 `vectors/trigger-match.json` pin both.
@@ -55,10 +56,24 @@ lesson was shown, not what the agent was doing.
 
 ## Adding a trigger
 
-Use `onlooker trigger add` (see `onlooker trigger add --help` for its
-arguments). A trigger is a kind, `file` or `command`, and a regular
-expression. Start a new session afterward: triggers are read when the session
-is armed.
+You write a glob or command words, never a regular expression. The CLI
+compiles your pattern into the regex cue matches with.
+
+```sh
+onlooker trigger add <lesson-id> --file '**/schema.ts'
+onlooker trigger add <lesson-id> --command pnpm generate:migrations
+```
+
+Manage them with `onlooker trigger list [lesson-id]`,
+`onlooker trigger edit <trigger-id> <pattern>` and
+`onlooker trigger retire <trigger-id>`.
+
+- **Onlooker CLI 2.24.0 is the minimum.** An older CLI has no `--armed`, so cue
+  cannot arm a session with it.
+- A file trigger matches only in the repository the session started in.
+- `onlooker sync` brings triggers written on other machines.
+- Start a new session after changing triggers: they are read when the session
+  is armed.
 
 ## Known limits
 
@@ -66,5 +81,11 @@ is armed.
   edit it comments on.
 - A lesson is **not shown again after a compaction**. The once-per-session
   record survives, but the context that held the note does not.
+- A subagent's matching tool call can take the once-per-session showing, and
+  the lesson then goes to the subagent's context, not the main agent's.
+- Heredoc bodies and comments never match, and a command that follows a
+  heredoc in the same Bash call is missed.
+- ANSI-C `$'…'` quoting is not handled.
+- Only the first 16 KB of a command is matched.
 - A session with no `onlooker` CLI on `PATH` is not armed, and cue shows
   nothing. The failure is recorded in hook-health.
