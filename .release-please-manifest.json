@@ -10,7 +10,7 @@
   "plugins/counsel": "0.13.11",
   "plugins/warden": "0.8.9",
   "plugins/customs": "0.3.6",
-  "plugins/cue": "0.1.0",
+  "plugins/cue": "0.2.0",
   "plugins/librarian": "0.34.2",
   "plugins/curator": "0.8.7",
   "plugins/historian": "0.13.9",
