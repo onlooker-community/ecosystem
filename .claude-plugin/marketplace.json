@@ -259,6 +259,20 @@
       "keywords": ["verification", "lint", "typecheck", "post-tool-use", "audit", "feedback"],
       "tags": ["verification", "observability"],
       "category": "quality"
+    },
+    {
+      "name": "cue",
+      "source": "./plugins/cue",
+      "description": "Shows a lesson at the moment it applies. At SessionStart cue arms the session with the lessons whose triggers could fire; when a tool call matches a trigger, the lesson's claim reaches the agent. Builds on the Onlooker ecosystem plugin and the onlooker CLI.",
+      "author": {
+        "name": "Onlooker Community"
+      },
+      "homepage": "https://onlooker.dev",
+      "repository": "https://github.com/onlooker-community/ecosystem",
+      "license": "MIT",
+      "keywords": ["lessons", "triggers", "memory", "session-start", "playbook"],
+      "tags": ["memory"],
+      "category": "memory"
     }
   ]
 }

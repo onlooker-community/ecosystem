@@ -72,6 +72,7 @@ Context that survives compaction and sessions.
 - **archivist** — shipped — PreCompact, SessionStart. Extracts decisions, dead-ends, and open questions on compaction; reinjects the most important ones at the next SessionStart.
 - **historian** — shipped — SessionEnd. Chunks and sanitizes the session transcript and stores chunks locally for future retrieval. Indexing pipeline only; retrieval lands in a follow-up.
 - **librarian** — shipped — SessionEnd, skill. Consolidates archivist's per-session artifacts into the user's durable typed memory store; queues classified proposals for explicit confirmation.
+- **cue** — shipped — SessionStart, PostToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash). Arms the session with the lessons whose triggers could fire, via `onlooker playbook --armed`, and after a tool call that matches a trigger shows the lesson as context once per session. Fails soft when the onlooker CLI is absent.
 - **curator** — shipped — SessionStart, skill. Maintenance pass over the typed memory store: four cheap heuristic checks (date decay, broken paths, broken index, orphaned memory) inside a wall-clock budget; surfaces findings, never edits the store directly.
 
 ## Discovery / Routing
@@ -117,10 +118,10 @@ Link artifacts back to the prompts and agents that produced them.
 | testing | echo, canary, gauntlet |
 | safety | compass, customs, warden |
 | analysis | cartographer, counsel, scribe |
-| memory | archivist, historian, librarian, curator |
+| memory | archivist, historian, librarian, curator, cue |
 | discovery / routing | wayfinder, herald, dispatcher |
 | verification / execution | proctor, assayer, inspector |
 | feedback / adaptation | attendant, interpreter, adept |
 | provenance | lineage, ledger, witness |
 
-Every layer holds at least two plugins; most hold three. Total: 17 shipped, 0 design, 14 planned.
+Every layer holds at least two plugins; most hold three. Total: 18 shipped, 0 design, 14 planned.
