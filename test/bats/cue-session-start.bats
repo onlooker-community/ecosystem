@@ -114,6 +114,18 @@ _input() { jq -cn --arg s "$1" --arg c "$REPO" '{session_id: $s, cwd: $c, hook_e
 	fi
 }
 
+@test "the current session's directory survives even when it is old" {
+	mkdir -p "${CUE_DIR}/s1"
+	# A marker the worker never writes: a pruned-then-rearmed directory would
+	# still hold a fresh armed.json, so armed.json alone cannot tell.
+	touch "${CUE_DIR}/s1/marker"
+	touch -t "$(date -v-8d +%Y%m%d%H%M 2>/dev/null || date -d '8 days ago' +%Y%m%d%H%M)" "${CUE_DIR}/s1"
+	run "$HOOK" <<<"$(_input s1)"
+	[ "$status" -eq 0 ]
+	[ -f "${CUE_DIR}/s1/marker" ]
+	[ -f "${CUE_DIR}/s1/armed.json" ]
+}
+
 @test "old session directories are pruned" {
 	mkdir -p "${CUE_DIR}/old" "${CUE_DIR}/fresh"
 	touch -t "$(date -v-8d +%Y%m%d%H%M 2>/dev/null || date -d '8 days ago' +%Y%m%d%H%M)" "${CUE_DIR}/old"

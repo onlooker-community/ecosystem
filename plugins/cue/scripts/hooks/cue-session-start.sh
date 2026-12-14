@@ -44,10 +44,11 @@ cue_config_load "$CWD"
 RETENTION=$(cue_config_get '.cue.retention_days')
 case "$RETENTION" in '' | null | *[!0-9]*) RETENTION=7 ;; esac
 
-# Sessions never announce their end, so age is the only signal. The current
-# session's directory was just touched by mkdir and survives.
-find "$(dirname "$SESSION_DIR")" -mindepth 1 -maxdepth 1 -type d -mtime +"$RETENTION" \
-	-exec rm -rf {} + 2>/dev/null || true
+# Sessions never announce their end, so age is the only signal. mkdir -p on an
+# existing directory does not refresh its mtime, so a reused session id (a
+# resume) can have an old directory; it is excluded by name, never by age.
+find "$(dirname "$SESSION_DIR")" -mindepth 1 -maxdepth 1 -type d ! -name "$SESSION_ID" \
+	-mtime +"$RETENTION" -exec rm -rf {} + 2>/dev/null || true
 
 if ! command -v onlooker >/dev/null 2>&1; then
 	hook_health_failure "onlooker CLI not found"
