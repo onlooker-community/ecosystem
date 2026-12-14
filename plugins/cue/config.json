@@ -1,0 +1,8 @@
+{
+  "plugin_name": "cue",
+  "storage_path": "~/.onlooker",
+  "cue": {
+    "arm_timeout_seconds": 10,
+    "retention_days": 7
+  }
+}
