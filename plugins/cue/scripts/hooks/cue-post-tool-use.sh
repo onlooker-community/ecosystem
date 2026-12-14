@@ -67,13 +67,13 @@ else
 	SUBJECT="$TOOL_COMMAND"
 fi
 
-# Shown ids are the directory names under shown/.
-SHOWN_JSON="[]"
-if [[ -d "${SESSION_DIR}/shown" ]]; then
-	SHOWN_JSON=$(cd "${SESSION_DIR}/shown" 2>/dev/null && printf '%s\n' * | jq -R -s -c 'split("\n") | map(select(length > 0 and . != "*"))' 2>/dev/null) \
-		|| SHOWN_JSON="[]"
-	[[ -n "$SHOWN_JSON" ]] || SHOWN_JSON="[]"
-fi
+# Shown ids are the directory names under shown/, collected with a glob (no
+# subprocess) and handed to the pick jq as positional arguments. An unmatched
+# glob stays literal, which the -d test rejects.
+SHOWN=()
+for _marker in "${SESSION_DIR}/shown/"*; do
+	[[ -d "$_marker" ]] && SHOWN+=("${_marker##*/}")
+done
 
 # The second jq. Output is NUL-separated: "ok" or "bad", then six fields per
 # pick. "bad" is an armed.json that is not what SessionStart writes: a wrong
@@ -89,7 +89,7 @@ $armed[0] as $a
     and (($a.repo_root | type) == "string" and ($a.repo_root | length) > 0)
   then
     "ok\u0000",
-    ( $a | cue_pick($kind; $input; $shown)
+    ( $a | cue_pick($kind; $input; $ARGS.positional)
       | select((.trigger_revision | type) == "number"
                and .trigger_revision >= 1
                and .trigger_revision == (.trigger_revision | floor))
@@ -114,7 +114,7 @@ PICKS=()
 	done
 } < <(jq -j -L "${PLUGIN_ROOT}/scripts/lib" -n \
 	--slurpfile armed "$ARMED" --arg kind "$KIND" --arg input "$SUBJECT" \
-	--argjson shown "$SHOWN_JSON" "$PICK_PROGRAM" 2>/dev/null)
+	"$PICK_PROGRAM" --args ${SHOWN[@]+"${SHOWN[@]}"} 2>/dev/null)
 
 case "$VERDICT" in
 	ok) ;;

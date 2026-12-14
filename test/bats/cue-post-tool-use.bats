@@ -64,8 +64,8 @@ _health_failures() {
 	[ "$status" -eq 0 ]
 	[ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.hookEventName')" = "PostToolUse" ]
 	ctx="$(_context)"
-	[[ "$ctx" == *"Run pnpm generate:migrations after a schema change."* ]]
-	[[ "$ctx" == *"your edit to packages/db/src/schema.ts"* ]]
+	[[ "$ctx" == *"Run pnpm generate:migrations after a schema change."* ]] || return 1
+	[[ "$ctx" == *"your edit to packages/db/src/schema.ts"* ]] || return 1
 	want="A lesson from your pool applies to what you just did (lesson ${L1}; trigger: your edit to packages/db/src/schema.ts):"$'\n'"Run pnpm generate:migrations after a schema change."
 	[ "$ctx" = "$want" ]
 }
@@ -215,15 +215,55 @@ _health_failures() {
 	run "$HOOK" <<<"$(_edit "${REPO}/packages/db/src/schema.ts")"
 	[ "$status" -eq 0 ]
 	ctx="$(_context)"
-	[[ "$ctx" == *first* && "$ctx" == *second* && "$ctx" != *third* ]]
+	[[ "$ctx" == *first* && "$ctx" == *second* && "$ctx" != *third* ]] || return 1
 	# Blocks are joined by a blank line.
-	[[ "$ctx" == *$'first\n\nA lesson from your pool'* ]]
+	[[ "$ctx" == *$'first\n\nA lesson from your pool'* ]] || return 1
 	[ "$(_event_count)" = "2" ]
 	run "$HOOK" <<<"$(_edit "${REPO}/packages/db/src/schema.ts")"
 	[ "$status" -eq 0 ]
 	ctx="$(_context)"
-	[[ "$ctx" == *third* && "$ctx" != *first* ]]
+	[[ "$ctx" == *third* && "$ctx" != *first* ]] || return 1
 	[ "$(_event_count)" = "3" ]
+}
+
+# A wrapper first on PATH that logs one line per jq call the hook itself makes,
+# then runs the real jq. The vendored hook-health.sh makes three calls of its
+# own on every run (-rn for the start stamp, -r for the context, and -cn --arg
+# hook for the record); they are not the hook's cost, so they are skipped.
+_count_jq() {
+	local real bin="${BATS_TEST_TMPDIR}/jqbin"
+	real="$(command -v jq)"
+	mkdir -p "$bin"
+	{
+		printf '#!/bin/sh\ncase "$1 $2 $3" in\n'
+		printf '  "-rn "*|"-r "*|"-cn --arg hook") ;;\n'
+		printf '  *) echo call >>"%s" ;;\nesac\nexec "%s" "$@"\n' "${BATS_TEST_TMPDIR}/jq-calls" "$real"
+	} >"${bin}/jq"
+	chmod +x "${bin}/jq"
+	export PATH="${bin}:${PATH}"
+	: >"${BATS_TEST_TMPDIR}/jq-calls"
+}
+_jq_calls() { wc -l <"${BATS_TEST_TMPDIR}/jq-calls" | tr -d ' '; }
+
+@test "a miss in a session with a shown marker costs two jq calls" {
+	_arm "$REPO" "$(_file_lesson)"
+	mkdir -p "${SESSION_DIR}/shown/${L2}"
+	: >"${REPO}/packages/db/src/other.ts"
+	# Built before the wrapper goes on PATH, so the helper's own jq is not counted.
+	input="$(_edit "${REPO}/packages/db/src/other.ts")"
+	_count_jq
+	run "$HOOK" <<<"$input"
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	[ "$(_jq_calls)" = "2" ]
+}
+
+@test "no armed file costs one jq call" {
+	input="$(_edit "${REPO}/packages/db/src/schema.ts")"
+	_count_jq
+	run "$HOOK" <<<"$input"
+	[ "$status" -eq 0 ]
+	[ "$(_jq_calls)" = "1" ]
 }
 
 @test "an emit failure changes neither output nor exit code" {
@@ -233,7 +273,7 @@ _health_failures() {
 	export ONLOOKER_EVENTS_LOG="${BATS_TEST_TMPDIR}/not-a-dir/events.jsonl"
 	run --separate-stderr "$HOOK" <<<"$(_edit "${REPO}/packages/db/src/schema.ts")"
 	[ "$status" -eq 0 ]
-	[[ "$(_context)" == *"Run pnpm generate:migrations"* ]]
+	[[ "$(_context)" == *"Run pnpm generate:migrations"* ]] || return 1
 	[ ! -f "$ONLOOKER_EVENTS_LOG" ]
 }
 
@@ -241,6 +281,6 @@ _health_failures() {
 	_arm "$REPO" "$(_lesson "$L1" "$T1" "nb" file 'schema\.ts$')"
 	run "$HOOK" <<<"$(jq -cn --arg f "${REPO}/packages/db/src/schema.ts" '{session_id:"s1", cwd:env.HOME, tool_name:"NotebookEdit", tool_input:{notebook_path:$f}}')"
 	[ "$status" -eq 0 ]
-	[[ "$(_context)" == *nb* ]]
+	[[ "$(_context)" == *nb* ]] || return 1
 	[ "$(tail -n 1 "$ONLOOKER_EVENTS_LOG" | jq -r '.payload.tool')" = "NotebookEdit" ]
 }
