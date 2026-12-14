@@ -14,6 +14,9 @@
 
 set -uo pipefail
 
+# shellcheck source=lib/log-segments.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/log-segments.sh"
+
 HEALTH_LOG="${ONLOOKER_HOOK_HEALTH_LOG:-${ONLOOKER_DIR:-$HOME/.onlooker}/logs/hook-health.jsonl}"
 
 # Walk up the process tree to the nearest claude ancestor. A hook records its
@@ -45,16 +48,27 @@ if [[ -z "$HOST_PID" ]]; then
 	}
 fi
 
-if [[ ! -f "$HEALTH_LOG" ]]; then
+# A host process older than a rotation has rows in the monthly segments too
+# (ONL-349). 31 days reaches back into the previous month's segment, which
+# covers any process that has not been running for over a month.
+_any_log() {
+	local f
+	for f in "$HEALTH_LOG" "${HEALTH_LOG%.jsonl}".*.jsonl.gz "${HEALTH_LOG%.jsonl}".rotating-*.jsonl; do
+		[[ -f "$f" ]] && return 0
+	done
+	return 1
+}
+if ! _any_log; then
 	printf 'no hook-health log at %s\n' "$HEALTH_LOG"
 	exit 0
 fi
 
-OUT=$(jq -r --argjson pid "$HOST_PID" '
-	select(.host_pid == $pid)
+OUT=$(onlooker_log_cat "$HEALTH_LOG" 31 | jq -R -r --argjson pid "$HOST_PID" '
+	fromjson?
+	| select(.host_pid == $pid)
 	| select(.plugin_name != null)
 	| "\(.plugin_name) \(.plugin_version // "(working tree)")"
-' "$HEALTH_LOG" 2>/dev/null | sort -u)
+' 2>/dev/null | sort -u)
 
 if [[ -z "$OUT" ]]; then
 	printf 'no hook-health rows for host pid %s\n' "$HOST_PID"

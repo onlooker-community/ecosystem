@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(REPO, 'scripts', 'lint', 'check-plugin-liveness.mjs');
@@ -302,4 +303,31 @@ test('the reported key matches the canonical lib for a repo with a remote', () =
 test('the reported key matches the canonical lib for a remote-less main checkout', () => {
   const fx = fixture({ remote: false });
   assert.equal(run(fx).project_key, canonicalKey(fx.project));
+});
+
+// The store prune rotates both logs into monthly gzip segments (ONL-349), so
+// right after a rotation the live files hold almost nothing.
+test('reads records a rotation moved into monthly segments', () => {
+  const fx = fixture();
+  const ts = now();
+  const key = run(fx).project_key;
+  writeFileSync(
+    join(fx.onlooker, 'logs', `hook-health.${ts.slice(0, 7)}.jsonl.gz`),
+    gzipSync(`${JSON.stringify({ timestamp: ts, hook: 'demo-stop' })}\n`),
+  );
+  writeFileSync(
+    join(fx.onlooker, 'logs', `onlooker-events.${ts.slice(0, 7)}.jsonl.gz`),
+    gzipSync(`${JSON.stringify({ timestamp: ts, plugin: 'demo', payload: { project_key: key } })}\n`),
+  );
+  assert.equal(verdictOf(fx), 'live');
+});
+
+test('skips a segment whose month ended before the window', () => {
+  const fx = fixture();
+  const old = new Date(Date.now() - 200 * 86400000).toISOString();
+  writeFileSync(
+    join(fx.onlooker, 'logs', `hook-health.${old.slice(0, 7)}.jsonl.gz`),
+    gzipSync(`${JSON.stringify({ timestamp: now(), hook: 'demo-stop' })}\n`),
+  );
+  assert.equal(verdictOf(fx), 'not_running');
 });

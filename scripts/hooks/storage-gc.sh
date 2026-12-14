@@ -54,6 +54,7 @@ config_load_plugin "storage_gc" "$CWD" "_STORAGE_GC_CONFIG"
 INTERVAL_HOURS=$(config_get_int _STORAGE_GC_CONFIG '.storage_gc.interval_hours' 24)
 SCRATCH_HOURS=$(config_get_int _STORAGE_GC_CONFIG '.storage_gc.scratch_max_age_hours' 48)
 RETENTION_DAYS=$(config_get_int _STORAGE_GC_CONFIG '.storage_gc.retention_days' 90)
+LOGS_RETENTION_DAYS=$(config_get_int _STORAGE_GC_CONFIG '.storage_gc.logs_retention_days' 90)
 
 GC_DIR="${ONLOOKER_DIR}/storage-gc"
 STAMP="${GC_DIR}/last-run"
@@ -88,11 +89,12 @@ _sweep() {
 	node "$PRUNE" --dir "$ONLOOKER_DIR" \
 		--scratch-max-age-hours "$SCRATCH_HOURS" \
 		--retention-days "$RETENTION_DAYS" \
+		--logs-retention-days "$LOGS_RETENTION_DAYS" \
 		--json >"${REPORT}.tmp" 2>/dev/null \
 		&& mv "${REPORT}.tmp" "$REPORT"
 }
 export -f _sweep
-export ONLOOKER_DIR PRUNE SCRATCH_HOURS RETENTION_DAYS REPORT LOCK
+export ONLOOKER_DIR PRUNE SCRATCH_HOURS RETENTION_DAYS LOGS_RETENTION_DAYS REPORT LOCK
 if command -v setsid >/dev/null 2>&1; then
 	nohup setsid bash -c _sweep >/dev/null 2>&1 &
 else

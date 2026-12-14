@@ -198,3 +198,19 @@ _epoch_of() { jq -rn --arg ts "$1" '$ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8
 
 	[ "$(jq -r 'select(.session_id == "sess-nostart") | .ts_epoch' "$(_ledger_path)")" = "$(_epoch_of "$written")" ]
 }
+
+@test "finds governor spend a log rotation moved into a monthly segment (ONL-349)" {
+	_breadcrumb "sess-rotated" 3
+	local gov_ts segment
+	gov_ts=$(relative_iso_days_ago 2)
+	_seed_governor_event "sess-rotated" "$gov_ts"
+	segment="${ONLOOKER_EVENTS_LOG%.jsonl}.${gov_ts:0:7}.jsonl.gz"
+	gzip -c "$ONLOOKER_EVENTS_LOG" >"$segment"
+	rm "$ONLOOKER_EVENTS_LOG"
+
+	run bash "$REPLAY"
+	[ "$status" -eq 0 ] || return 1
+
+	jq -e 'select(.session_id == "sess-rotated") | .governor_present == true and .cost_usd == 0.42' \
+		"$(_ledger_path)" >/dev/null
+}

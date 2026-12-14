@@ -472,3 +472,52 @@ _append_torn_line() {
   chmod 644 "$log"
   [ "$status" -ne 0 ]
 }
+
+# ---------------------------------------------------------------------------
+# rotated logs (ONL-349)
+# ---------------------------------------------------------------------------
+
+# One event in a monthly gzip segment beside the live log, as the store prune
+# leaves it after a rotation.
+_seed_segment_event() {
+  local log="$1" ts="$2" type="$3"
+  local base="${log%.jsonl}"
+  jq -cn --arg ts "$ts" --arg t "$type" \
+    '{event_type: $t, timestamp: $ts, session_id: "seg", payload: {}}' \
+    | gzip -c >> "${base}.${ts:0:7}.jsonl.gz"
+}
+
+@test "window_summary counts events a rotation moved into a segment" {
+  local log="${BATS_TEST_TMPDIR}/logs/onlooker-events.jsonl"
+  mkdir -p "$(dirname "$log")"
+  _seed_segment_event "$log" "$(relative_iso_days_ago 3)" "scribe.distill.complete"
+  jq -cn --arg ts "$(relative_iso_days_ago 0)" \
+    '{event_type: "tool.file.read", timestamp: $ts, session_id: "live", payload: {}}' > "$log"
+  export ONLOOKER_EVENTS_LOG="$log"
+
+  run counsel_window_summary "30"
+  [ "$status" -eq 0 ] || return 1
+  printf '%s' "$output" | jq -e '.window.events == 2 and .by_type["scribe.distill.complete"] == 1' >/dev/null
+}
+
+@test "window_summary leaves out a segment older than the window" {
+  local log="${BATS_TEST_TMPDIR}/logs/onlooker-events.jsonl"
+  mkdir -p "$(dirname "$log")"
+  _seed_segment_event "$log" "$(relative_iso_days_ago 200)" "scribe.distill.complete"
+  export ONLOOKER_EVENTS_LOG="$log"
+
+  run counsel_window_summary "30"
+  [ "$status" -eq 0 ] || return 1
+  printf '%s' "$output" | jq -e '.window.events == 0' >/dev/null
+}
+
+@test "read_events samples events a rotation moved into a segment" {
+  local log="${BATS_TEST_TMPDIR}/logs/onlooker-events.jsonl"
+  mkdir -p "$(dirname "$log")"
+  _seed_segment_event "$log" "$(relative_iso_days_ago 3)" "scribe.distill.complete"
+  export ONLOOKER_EVENTS_LOG="$log"
+
+  run counsel_read_events "30" "60000"
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" == *"scribe.distill.complete"* ]]
+}

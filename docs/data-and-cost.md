@@ -9,7 +9,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 - **Nothing is sent to Onlooker.** No plugin posts to onlooker.dev or to any Onlooker service. The only network traffic is model calls, historian's embedding host, and one `git ls-remote` (see [Other network traffic](#other-network-traffic)).
 - **Model calls go through your own Claude Code account**, as nested `claude -p` sessions. The content reaches the same provider your session already talks to. The cost is real, though: each call uses your plan or API usage. Warden is the one exception (see below).
 - **Everything else stays on your machine**, under `$ONLOOKER_DIR`, which defaults to `~/.onlooker/`.
-- **Several stores are never pruned**, including the shared event log. See [Retention](#retention).
+- **Several stores are never pruned**, such as lineage's change ledger and archivist's notes. The shared event log and hook timing log are rotated monthly and kept for 90 days. See [Retention](#retention).
 
 ## At a glance
 
@@ -98,7 +98,7 @@ node scripts/onlooker-scrub-secrets.mjs           # dry run: reports what would 
 node scripts/onlooker-scrub-secrets.mjs --apply   # rewrites the log and session history
 ```
 
-The scrub covers `logs/onlooker-events.jsonl` and `session-history/`, and running it twice changes nothing the second time. It can't reach copies of those files made before it ran, such as backups or synced folders.
+The scrub covers `logs/onlooker-events.jsonl` and `session-history/`, and running it twice changes nothing the second time. It doesn't read the monthly `.jsonl.gz` files the log is rotated into (see [Retention](#retention)); rotation runs the same redaction on every line it moves into one. It can't reach copies of those files made before it ran, such as backups or synced folders.
 
 Source: `scripts/lib/onlooker-event.mjs`, `scripts/lib/onlooker-redact.mjs`, `scripts/lib/onlooker-secret-patterns.json`, `scripts/lib/turn-tracker.sh`, `scripts/onlooker-scrub-secrets.mjs`.
 
@@ -137,12 +137,17 @@ The ecosystem plugin's storage cleanup runs at session end, at most once a day (
 |-------|----------|
 | `session-trackers/`, `lineage-baselines/` | 48 hours |
 | `session-history/`, `scribe/sessions/`, `bursar/sessions/`, `compass/sessions/` | 90 days (`storage_gc.retention_days`) |
+| `logs/onlooker-events.jsonl`, `logs/hook-health.jsonl` | Rotated into one gzip file per month; each month is deleted 90 days after it ends (`storage_gc.logs_retention_days`) |
 | `historian/<key>/sessions/` | 365 days (`historian.indexing.retention_days`), applied by historian itself |
-| Everything else, including `logs/`, `lineage/`, `archivist/`, `librarian/`, `tribunal/`, `counsel/`, `governance/` and `bursar/projects/` | Forever |
+| Everything else, including `lineage/`, `archivist/`, `librarian/`, `tribunal/`, `counsel/`, `governance/` and `bursar/projects/` | Forever |
 
-The event log is never rotated or trimmed, so it grows for as long as the plugins run. Delete or archive files under `$ONLOOKER_DIR` yourself when you want them gone. Plugins recreate what they need.
+Once a live log holds a past month, the cleanup splits it by month into files such as `logs/onlooker-events.2026-11.jsonl.gz`, and new lines start a fresh live file. Plugins that read history (counsel, bursar, the plugin-liveness check) read the monthly files too. If you read the logs yourself, use `gzip -dc` on the monthly files, or source `scripts/lib/log-segments.sh` and call `onlooker_log_cat <live-log> [days]`.
 
-Source: `scripts/onlooker-store-prune.mjs`, `scripts/hooks/storage-gc.sh`.
+Lowering `storage_gc.logs_retention_days` below 90 shortens the history bursar can recover for a session whose end it missed. Below 30, counsel's weekly brief loses part of its 30-day window.
+
+For the stores that are kept forever, delete or archive files under `$ONLOOKER_DIR` yourself when you want them gone. Plugins recreate what they need.
+
+Source: `scripts/onlooker-store-prune.mjs`, `scripts/lib/onlooker-log-rotate.mjs`, `scripts/lib/log-segments.sh`, `scripts/hooks/storage-gc.sh`.
 
 ## Other network traffic
 
@@ -161,4 +166,4 @@ Config keys go in `settings.json` under the plugin's name. See [Configuration](.
 - **Fewest model calls:** leave tribunal's Stop gate off (the default), set `warden.escalation.enabled: false`, and don't install compass, cartographer, scribe, archivist, librarian, assayer or counsel. None of those seven has a key that stops its calls today.
 - **Less sent per call:** `compass.context_chars_max` and `compass.transcript.prior_turn_chars_max` (a Bash command is still sent at 0, since it is the thing being judged), `archivist.extraction.transcript_tail_chars`, `scribe.capture.transcript_chars_max`, `assayer.final_message_chars`, `warden.scan.max_content_chars`.
 - **Fewer calls:** raise `cartographer.audit_interval_hours` or `counsel.synthesis_interval_days`, and lower `compass.max_checks_per_turn`.
-- **Less on disk:** lower `storage_gc.retention_days` and `historian.indexing.retention_days`, set `lineage.max_snippet_chars`, and set `warden.scan.store_snippet` to false.
+- **Less on disk:** lower `storage_gc.retention_days`, `storage_gc.logs_retention_days` and `historian.indexing.retention_days`, set `lineage.max_snippet_chars`, and set `warden.scan.store_snippet` to false.

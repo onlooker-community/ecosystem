@@ -71,3 +71,12 @@ _row() {
 	run bash "$SCRIPT" --pid 4242
 	[ "$status" -eq 0 ]
 }
+
+@test "reads rows a log rotation moved into this month's segment (ONL-349)" {
+	_row lineage 0.5.1 4242
+	gzip -c "$HEALTH_LOG" > "${HEALTH_LOG%.jsonl}.$(date -u +%Y-%m).jsonl.gz"
+	rm "$HEALTH_LOG"
+	run bash "$SCRIPT" --pid 4242
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"lineage 0.5.1"* ]]
+}

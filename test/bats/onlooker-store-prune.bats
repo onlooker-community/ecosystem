@@ -73,7 +73,7 @@ _age_days() {
   [ -f "${ONLOOKER_DIR}/lineage-baselines/abc123/fresh.json" ]
 }
 
-@test "never touches durable stores or logs" {
+@test "never touches durable stores, or a log with no timestamps" {
   printf '{}' > "${ONLOOKER_DIR}/historian/abc123/sessions/old.jsonl"
   printf '{}' > "${ONLOOKER_DIR}/lineage/abc123/changes.jsonl"
   printf '{}' > "${ONLOOKER_DIR}/logs/onlooker-events.jsonl"

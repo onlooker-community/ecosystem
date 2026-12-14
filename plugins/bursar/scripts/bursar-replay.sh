@@ -33,6 +33,8 @@ export CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}"
 
 # shellcheck source=lib/portable-lock.sh
 source "${PLUGIN_ROOT}/scripts/lib/portable-lock.sh"
+# shellcheck source=lib/log-segments.sh
+source "${PLUGIN_ROOT}/scripts/lib/log-segments.sh"
 # shellcheck source=lib/bursar-events.sh
 source "${PLUGIN_ROOT}/scripts/lib/bursar-events.sh"
 # shellcheck source=lib/bursar-ledger.sh
@@ -62,15 +64,16 @@ trap 'lock_release "$LOCK"' EXIT
 # One pass over the event log for every candidate: the latest
 # governor.session.complete per session, as {sid: {cost, tokens, calls, ts}}.
 # grep pre-filters, so jq parses only governor's events, not the whole log.
-SPEND='{}'
-if [[ -f "$LOG" ]]; then
-	SPEND=$(grep -F '"governor.session.complete"' "$LOG" 2>/dev/null \
-		| jq -cs 'reduce (.[] | select(.event_type == "governor.session.complete")) as $e ({};
-			.[$e.payload.session_id // ""] = {
-				cost: $e.payload.total_cost_usd, tokens: $e.payload.total_tokens,
-				calls: $e.payload.total_api_calls, ts: $e.timestamp })' 2>/dev/null) || SPEND='{}'
-	[[ -z "$SPEND" ]] && SPEND='{}'
-fi
+# The monthly segments are read too: a breadcrumb can be up to the store's
+# retention old, and its spend may have been rotated out of the live log
+# (ONL-349). Every segment, because the segments are already bounded by
+# storage_gc.logs_retention_days.
+SPEND=$(onlooker_log_cat "$LOG" 2>/dev/null | grep -F '"governor.session.complete"' 2>/dev/null \
+	| jq -cs 'reduce (.[] | select(.event_type == "governor.session.complete")) as $e ({};
+		.[$e.payload.session_id // ""] = {
+			cost: $e.payload.total_cost_usd, tokens: $e.payload.total_tokens,
+			calls: $e.payload.total_api_calls, ts: $e.timestamp })' 2>/dev/null) || SPEND='{}'
+[[ -z "$SPEND" ]] && SPEND='{}'
 
 replayed=0 already=0 discarded=0 failed=0
 
