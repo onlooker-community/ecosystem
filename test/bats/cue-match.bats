@@ -170,6 +170,19 @@ pick() {
   [ "$(printf '%s\n' "$output" | jq -r '.claim')" = "two" ]
 }
 
+@test "cue_pick splits no command when no lesson has a command trigger" {
+  # Splitting 100 KB takes about 3 s (jq's global regexes are quadratic), so a
+  # session armed with file triggers only must never pay it on a Bash call.
+  write_armed "$(lesson_json 1 one 'file:.*')"
+  big="$(yes 'echo hello world; ls -la | grep foo && true' | head -c 100000)"
+  start="$(jq -n 'now * 1000 | floor')"
+  run pick command "$big"
+  elapsed=$(($(jq -n 'now * 1000 | floor') - start))
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$elapsed" -lt 500 ]
+}
+
 @test "cue_pick takes only the first matching trigger of a lesson" {
   write_armed "$(lesson_json 1 one 'file:^src/' 'file:\\.ts$')"
   run pick file /repo/src/a.ts

@@ -60,10 +60,14 @@ def cue_test($subject; $regex):
 # a file match and null for a command match.
 def cue_pick($kind; $input; $shown):
   (.repo_root // "") as $root
-  | (if $kind == "file"
-   then [$input | cue_relative($root)] | map(select(. != null))
-   else ($input | cue_segments)
-   end) as $subjects
+  | (any(.lessons[]?; any((.triggers // [])[]?; .kind == $kind))) as $armed_kind
+  # No subjects are built unless some trigger can use them: splitting a large
+  # command is the one expensive step.
+  | (if ($armed_kind | not) then []
+     elif $kind == "file"
+     then [$input | cue_relative($root)] | map(select(. != null))
+     else ($input | cue_segments)
+     end) as $subjects
   | limit(2;
       .lessons[]?
       | select((.id | cue_ulid) and ((.id | IN($shown[])) | not))

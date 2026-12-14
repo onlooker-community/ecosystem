@@ -277,6 +277,44 @@ _jq_calls() { wc -l <"${BATS_TEST_TMPDIR}/jq-calls" | tr -d ' '; }
 	[ ! -f "$ONLOOKER_EVENTS_LOG" ]
 }
 
+# A large Bash command (a heredoc, a pasted log) must not cost seconds on every
+# call of an armed session: jq's global regexes are quadratic in the input.
+_now_ms() { jq -n 'now * 1000 | floor'; }
+# _big_command <bytes>: a many-segment command of about that size.
+_big_command() { yes 'echo hello world; ls -la | grep foo && true' | head -c "$1"; }
+
+@test "a 100 KB command with a command trigger armed is matched in bounded time" {
+	_arm "$REPO" "$(_cmd_lesson)"
+	input="$(_bash "$(_big_command 100000)")"
+	start="$(_now_ms)"
+	run "$HOOK" <<<"$input"
+	elapsed=$(($(_now_ms) - start))
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	echo "elapsed ${elapsed} ms" >&3
+	[ "$elapsed" -lt 1500 ]
+}
+
+@test "a 100 KB command with only file triggers armed is skipped quickly" {
+	_arm "$REPO" "$(_file_lesson)"
+	input="$(_bash "$(_big_command 100000)")"
+	start="$(_now_ms)"
+	run "$HOOK" <<<"$input"
+	elapsed=$(($(_now_ms) - start))
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	echo "elapsed ${elapsed} ms" >&3
+	[ "$elapsed" -lt 1500 ]
+}
+
+@test "a command trigger matching inside the first 16 KB still shows" {
+	_arm "$REPO" "$(_cmd_lesson)"
+	run "$HOOK" <<<"$(_bash "pnpm generate:migrations; $(_big_command 100000)")"
+	[ "$status" -eq 0 ]
+	[[ "$(_context)" == *"Regenerate the migrations first."* ]] || return 1
+	[ "$(_event_count)" = "1" ]
+}
+
 @test "a NotebookEdit path is read from notebook_path" {
 	_arm "$REPO" "$(_lesson "$L1" "$T1" "nb" file 'schema\.ts$')"
 	run "$HOOK" <<<"$(jq -cn --arg f "${REPO}/packages/db/src/schema.ts" '{session_id:"s1", cwd:env.HOME, tool_name:"NotebookEdit", tool_input:{notebook_path:$f}}')"

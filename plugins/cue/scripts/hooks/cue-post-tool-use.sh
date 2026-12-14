@@ -64,7 +64,11 @@ if [[ "$KIND" == "file" ]]; then
 	[[ -n "$SUBJECT" ]] || hook_health_exit 0
 else
 	[[ -n "$TOOL_COMMAND" ]] || hook_health_exit 0
-	SUBJECT="$TOOL_COMMAND"
+	# Only the first 16 KB is matched. jq's global regexes are quadratic, so a
+	# large heredoc or pasted log would cost seconds on every Bash call, and an
+	# argv string over 128 KiB fails outright on Linux. A cut can only cause a
+	# miss: an unterminated quote hides the rest.
+	SUBJECT="${TOOL_COMMAND:0:16384}"
 fi
 
 # Shown ids are the directory names under shown/, collected with a glob (no
