@@ -204,7 +204,27 @@ _compass_run_single_eval() {
 	printf '%s' "$clean" > "$output_file"
 }
 
+# Echo $1 with the first $2 in it replaced by $3, taken literally.
+#
+# ${t/x/$v} is not literal. From bash 5.2 an & in $v stands for the match, so
+# a command "a && b" reached the evaluator as two copies of the placeholder's
+# name. Quoting $v fixes that on 5.2 and breaks 3.2, macOS's /bin/bash, which
+# keeps the quotes (ONL-345). Splitting around the match means the same thing
+# in every bash.
+_compass_fill() {
+	local template="$1" placeholder="$2" value="$3"
+	if [[ "$template" != *"$placeholder"* ]]; then
+		printf '%s' "$template"
+		return
+	fi
+	printf '%s%s%s' "${template%%"$placeholder"*}" "$value" "${template#*"$placeholder"}"
+}
+
 # Build the evaluator prompt by interpolating the data slots.
+#
+# Slots are filled from the bottom of the template up. _compass_fill replaces
+# the first match, and each value lands below every slot still to fill, so a
+# placeholder name inside a value is never mistaken for a slot (ONL-345).
 _compass_build_prompt() {
 	local prior_turn="$1"
 	local context_excerpt="$2"
@@ -216,7 +236,6 @@ _compass_build_prompt() {
 	local template
 	if [[ -n "$prior_turn" ]]; then
 		template="$_COMPASS_EVAL_PROMPT_WITH_PRIOR"
-		template="${template/PRIOR_TURN_PLACEHOLDER/$prior_turn}"
 	else
 		template="$_COMPASS_EVAL_PROMPT_NO_PRIOR"
 	fi
@@ -225,20 +244,20 @@ _compass_build_prompt() {
 	# only "path:" and nothing after it in the tool input, the model scored
 	# ordinary commands 0.0 as a write with no target (ONL-310).
 	if [[ "$tool_name" == "Bash" ]]; then
-		template="${template/path: FILE_PATH_PLACEHOLDER/command: COMMAND_PLACEHOLDER}"
+		template=$(_compass_fill "$template" "path: FILE_PATH_PLACEHOLDER" "command: COMMAND_PLACEHOLDER")
 	fi
 
-	template="${template/CONTEXT_EXCERPT_PLACEHOLDER/$context_excerpt}"
-	template="${template/TOOL_NAME_PLACEHOLDER/$tool_name}"
-	template="${template/FILE_PATH_PLACEHOLDER/$file_path}"
-	template="${template/OPERATION_PLACEHOLDER/$operation}"
-	template="${template/COMMAND_PLACEHOLDER/$context_excerpt}"
+	template=$(_compass_fill "$template" "OPERATION_PLACEHOLDER" "$operation")
+	template=$(_compass_fill "$template" "COMMAND_PLACEHOLDER" "$context_excerpt")
+	template=$(_compass_fill "$template" "FILE_PATH_PLACEHOLDER" "$file_path")
+	template=$(_compass_fill "$template" "TOOL_NAME_PLACEHOLDER" "$tool_name")
+	template=$(_compass_fill "$template" "CONTEXT_EXCERPT_PLACEHOLDER" "$context_excerpt")
+	template=$(_compass_fill "$template" "PRIOR_TURN_PLACEHOLDER" "$prior_turn")
 
 	# The user's latest message, when transcript.user_turn_chars_max sends it.
 	# The newest assistant text can be many tool calls stale, and the request is
-	# what the turn's writes serve (ONL-341). Filled last, so placeholder names
-	# inside the other fields are never mistaken for it: the section sits above
-	# them, and ${t/x/y} replaces only the first match.
+	# what the turn's writes serve (ONL-341). Its section sits at the top, so it
+	# is filled last.
 	local user_section=""
 	if [[ -n "$user_request" ]]; then
 		user_section="The person's latest message, which the work in this turn is meant to serve:
@@ -249,7 +268,7 @@ ${user_request}
 
 "
 	fi
-	template="${template/USER_REQUEST_SECTION/"$user_section"}"
+	template=$(_compass_fill "$template" "USER_REQUEST_SECTION" "$user_section")
 
 	printf '%s' "$template"
 }
