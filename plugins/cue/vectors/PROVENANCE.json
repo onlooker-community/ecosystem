@@ -1,0 +1,6 @@
+{
+  "source_repo": "https://github.com/onlooker-community/onlooker",
+  "source_path": "packages/lesson-triggers/vectors/trigger-match.json",
+  "source_ref": "main",
+  "note": "Vendored byte for byte. onlooker runs these cases in JavaScript and cue runs the same file in jq (test/bats/cue-match.bats), so the two matchers cannot drift apart unnoticed. test/node/cue-vectors-drift.test.mjs fetches source_path at source_ref and fails when the bytes differ. No commit SHA is pinned because the source PR is squash-merged; refresh the file by copying it from onlooker main."
+}
