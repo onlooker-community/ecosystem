@@ -171,6 +171,45 @@ compass_read_user_turn_line() {
 	_compass_transcript_find_last "$transcript_path" "user" "line" || return 0
 }
 
+# Echo the text of the assistant message the person's latest message replies
+# to: the newest assistant text before the newest human user line. Nothing
+# when there is none.
+#
+# A short reply ("yes please") says nothing on its own; what it agreed to is
+# the question before it. By the time a write runs, the newest assistant text
+# is narration, so the prior turn no longer carries that question (ONL-345).
+compass_read_answered_turn() {
+	local path="${1:-}"
+	[[ -f "$path" ]] || return 0
+
+	local reverser="awk '{ l[NR] = \$0 } END { for (i = NR; i > 0; i--) print l[i] }'"
+	if command -v tac >/dev/null 2>&1; then
+		reverser="tac"
+	elif tail -r </dev/null >/dev/null 2>&1; then
+		reverser="tail -r"
+	fi
+
+	local line role content seen_user=""
+	while IFS= read -r line; do
+		[[ -z "$line" ]] && continue
+		role=$(_compass_transcript_role "$line") || continue
+		if [[ -z "$seen_user" ]]; then
+			[[ "$role" == "user" ]] || continue
+			_compass_transcript_is_human "$line" || continue
+			content=$(_compass_transcript_extract_text "$line") || continue
+			[[ -n "$content" ]] && seen_user=1
+			continue
+		fi
+		[[ "$role" == "assistant" ]] || continue
+		content=$(_compass_transcript_extract_text "$line") || continue
+		if [[ -n "$content" ]]; then
+			printf '%s' "$content"
+			return 0
+		fi
+	done < <(eval "$reverser" "\"$path\"" 2>/dev/null)
+	return 0
+}
+
 # Read the prior assistant turn.
 #   $1 — transcript_path (from hook JSON payload; may be empty)
 #   $2 — max_chars (from config: transcript.prior_turn_chars_max)

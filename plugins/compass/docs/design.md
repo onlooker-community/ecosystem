@@ -92,6 +92,10 @@ The prior assistant turn is truncated to `prior_turn_chars_max` (default: 800) b
 
 **The prior turn can be stale.** It is the newest assistant text, and an agent often makes many tool calls without writing any. On 2026-12-12 compass blocked a read-only command as "contradicts stated intent to close/mark-done", against text written twelve tool calls earlier, while the user's message ("next, lets go back to ecosystem and pick up some new work") covered it (ONL-341). The evaluator prompt now says the prior turn may be several tool calls old. With `transcript.user_turn_chars_max` above 0 (default 0, off), the user's latest human message is also sent, sanitized and truncated, in a `<user_request>` slot. It is off by default because it is egress compass did not do before.
 
+**What the person typed, and what they answered (ONL-345).** The user's message is what they typed, without the `<system-reminder>` blocks Claude Code puts ahead of it, and only from `user` lines: Claude Code's `api-request-blob` lines carry a `message.role` too, and the one opening a session holds every reminder (26-41 KB) and no uuid. A message over the limit keeps its first quarter and last three quarters, because a pasted report followed by "do this" puts the request at the end. A message of 200 characters or fewer is a reply, so the assistant message before it, which holds the question it answers, goes with it in an `<answered_turn>` slot, cut like the prior turn and left out when it is the prior turn.
+
+**An Edit is two excerpts (ONL-345).** An Edit's text reaches the evaluator as `<old_text>` and `<new_text>`, and the prompt says the rest of the file is not shown and does not change. Sent as `Replacing: <old> With: <new>`, an Edit starting at a file's shebang read as the whole file replaced by a stub, and a one-line comment was blocked at 0.0. Each excerpt is cut on its own to fit `context_chars_max`.
+
 **Timing skew.** The transcript event for the current turn may not be flushed to disk when the hook fires. Compass always reads the *prior* assistant turn (one turn back), not the current one, which has already been committed by the time `PreToolUse` fires on the resulting write. This avoids the skew window entirely.
 
 ### Symbolic Skip Layer
@@ -293,6 +297,7 @@ Every time the evaluation pipeline runs, Compass sends content to the `evaluator
 | bash command string | yes (command only, not stdin) | yes |
 | prior assistant turn (≤800 chars) | yes | yes |
 | user's latest message (≤`user_turn_chars_max`, default 0) | only when set | only when set |
+| assistant message a short user message replies to (≤`prior_turn_chars_max`) | only when `user_turn_chars_max` is set | only when `user_turn_chars_max` is set |
 | what is being written (≤`context_chars_max`, default 2000 chars) | yes | yes |
 | session_id | yes (request metadata) | yes (request metadata) |
 | file content | no | yes |

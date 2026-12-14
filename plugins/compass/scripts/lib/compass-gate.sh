@@ -28,6 +28,11 @@
 #     this gate into a no-op. Pinned by test/bats/gate-block-contract.bats.
 #   - To allow: write nothing to stdout.
 
+# A user message this short or shorter is a reply, and goes to the evaluator
+# with the assistant message it answers. "yes please", "go ahead with option
+# 2" and "sounds good, do it" fit; a request that explains itself rarely does.
+_COMPASS_SHORT_REPLY_CHARS=200
+
 # -----------------------------------------------------------------------
 # Helper: update session state (turn_check_count, circuit_breaker).
 # -----------------------------------------------------------------------
@@ -488,6 +493,19 @@ compass_run_gate() {
 		user_request=$(compass_sanitize_ends "$user_turn_text" "$user_turn_chars_max")
 	fi
 
+	# A short reply goes with the assistant message it answers: "yes please"
+	# says nothing on its own, and by the time a write runs the prior turn is
+	# narration, not the question (ONL-345). Cut like the prior turn, and not
+	# sent when it is the prior turn.
+	local answered_turn=""
+	if [[ -n "$user_request" ]] && (( prior_turn_chars_max > 0 )) \
+		&& (( ${#user_turn_text} <= _COMPASS_SHORT_REPLY_CHARS )); then
+		answered_turn=$(compass_read_answered_turn "$transcript_path")
+		[[ -n "$answered_turn" ]] \
+			&& answered_turn=$(compass_sanitize "$answered_turn" "$prior_turn_chars_max")
+		[[ "$answered_turn" == "$sent_prior_turn" ]] && answered_turn=""
+	fi
+
 	# ---- Symbolic skip layer -----------------------------------------
 	local skip_reply_enabled
 	skip_reply_enabled=$(compass_config_get '.compass.skip_patterns.reply_to_question.enabled')
@@ -522,7 +540,8 @@ compass_run_gate() {
 	local eval_result eval_exit
 	eval_result=$(compass_evaluate \
 		"$tool_name" "$sanitized_path" "$operation" \
-		"$sent_prior_turn" "$sanitized_context" "$session_id" "$user_request")
+		"$sent_prior_turn" "$sanitized_context" "$session_id" "$user_request" \
+		"$answered_turn")
 	eval_exit=$?
 
 	local decision confidence stddev primary_concern rationale

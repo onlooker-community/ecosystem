@@ -7,7 +7,8 @@
 #
 # Exposes:
 #   compass_evaluate <tool_name> <file_path> <operation> \
-#                    <prior_turn> <context_excerpt> <session_id> [<user_request>]
+#                    <prior_turn> <context_excerpt> <session_id> [<user_request>] \
+#                    [<answered_turn>]
 #
 # Writes a JSON result object to stdout:
 #   {"decision":"pass|fail|error","confidence":<f>,"stddev":<f>,
@@ -234,6 +235,7 @@ _compass_build_prompt() {
 	local file_path="$4"
 	local operation="$5"
 	local user_request="${6:-}"
+	local answered_turn="${7:-}"
 
 	local template
 	if [[ -n "$prior_turn" ]]; then
@@ -261,8 +263,19 @@ _compass_build_prompt() {
 	# what the turn's writes serve (ONL-341). Its section sits at the top, so it
 	# is filled last.
 	local user_section=""
+	# A short reply comes with the assistant message it answers, which says
+	# what "yes please" agreed to (ONL-345).
+	if [[ -n "$user_request" && -n "$answered_turn" ]]; then
+		user_section="The assistant's message that the person's latest message replies to:
+
+<answered_turn>
+${answered_turn}
+</answered_turn>
+
+"
+	fi
 	if [[ -n "$user_request" ]]; then
-		user_section="The person's latest message, which the work in this turn is meant to serve:
+		user_section="${user_section}The person's latest message, which the work in this turn is meant to serve:
 
 <user_request>
 ${user_request}
@@ -386,6 +399,7 @@ _compass_outlier_index() {
 # $5 — context_excerpt
 # $6 — session_id
 # $7 — user_request (may be empty; sent only when user_turn_chars_max > 0)
+# $8 — answered_turn (may be empty; the message a short user_request replies to)
 compass_evaluate() {
 	local tool_name="$1"
 	local file_path="$2"
@@ -394,6 +408,7 @@ compass_evaluate() {
 	local context_excerpt="$5"
 	local session_id="${6:-unknown}"
 	local user_request="${7:-}"
+	local answered_turn="${8:-}"
 
 	local model n_samples timeout_secs min_valid
 	model=$(compass_config_get '.compass.evaluator.model')
@@ -410,7 +425,7 @@ compass_evaluate() {
 	stddev_threshold="${stddev_threshold:-0.20}"
 
 	local prompt
-	prompt=$(_compass_build_prompt "$prior_turn" "$context_excerpt" "$tool_name" "$file_path" "$operation" "$user_request")
+	prompt=$(_compass_build_prompt "$prior_turn" "$context_excerpt" "$tool_name" "$file_path" "$operation" "$user_request" "$answered_turn")
 
 	local tmp_dir
 	tmp_dir=$(mktemp -d -t compass-eval.XXXXXX 2>/dev/null) || tmp_dir="/tmp/compass-eval.$$.${RANDOM}"

@@ -26,6 +26,8 @@ _COMPASS_STRIP_SEQUENCES=(
 	"</tool_input>"
 	"<user_request>"
 	"</user_request>"
+	"<answered_turn>"
+	"</answered_turn>"
 	"<instructions>"
 	"</instructions>"
 	"<|"
