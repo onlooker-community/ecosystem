@@ -80,3 +80,37 @@ setup() {
 	run compass_read_prior_turn "$t" 800
 	[ "$output" = "the assistant turn" ]
 }
+
+# Since 2026-11 Claude Code also writes "api-request-blob" lines: its copy of
+# each API request, with a message.role but no uuid. The one opening a session
+# holds every system-reminder ahead of the person's text, 26-41 KB of it.
+# Taken for the person's message, it sent CLAUDE.md as the user request and
+# left no uuid to tell turns apart, so the turn budget never reset.
+@test "the user turn is the person's line, not the API request blob after it" {
+	local t="${BATS_TEST_TMPDIR}/transcript.jsonl"
+	cat <<-'EOF' > "$t"
+		{"type":"user","uuid":"u-1","message":{"role":"user","content":"add a comment to the test"}}
+		{"type":"api-request-blob","hash":"h","sessionId":"s","message":{"role":"user","content":[{"type":"text","text":"<system-reminder>CLAUDE.md</system-reminder>"},{"type":"text","text":"add a comment to the test"}]}}
+	EOF
+	run compass_read_user_turn_line "$t"
+	[ "$(printf '%s' "$output" | jq -r .uuid)" = "u-1" ]
+}
+
+@test "the prior assistant turn is never read from an API request blob" {
+	local t="${BATS_TEST_TMPDIR}/transcript.jsonl"
+	cat <<-'EOF' > "$t"
+		{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the assistant turn"}]}}
+		{"type":"api-request-blob","message":{"role":"assistant","content":[{"type":"text","text":"a copy in a request"}]}}
+	EOF
+	run compass_read_prior_turn "$t" 800
+	[ "$output" = "the assistant turn" ]
+}
+
+@test "a line with a role and no type still counts (older writers)" {
+	local t="${BATS_TEST_TMPDIR}/transcript.jsonl"
+	cat <<-'EOF' > "$t"
+		{"role":"assistant","content":"no type field"}
+	EOF
+	run compass_read_prior_turn "$t" 800
+	[ "$output" = "no type field" ]
+}

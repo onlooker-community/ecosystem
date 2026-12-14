@@ -38,10 +38,19 @@ _compass_transcript_extract_text() {
 }
 
 # Return the role for a transcript line, falling back to .message.role.
+#
+# Only a conversation line has a role. Since 2026-11 Claude Code also writes
+# "api-request-blob" lines, its copy of each API request, which carry a
+# message.role and no uuid. The user one that opens a session holds every
+# system-reminder ahead of the person's text. Read as the person's message it
+# sent CLAUDE.md as the user request, and its missing uuid kept the turn budget
+# from resetting (ONL-345). A line with no type is an older writer's and keeps
+# its role.
 _compass_transcript_role() {
 	local line="$1"
 	printf '%s' "$line" \
-		| jq -r '(.role // .message.role // .type // empty)' 2>/dev/null
+		| jq -r 'select((.type // "user") == "user" or .type == "assistant")
+			| (.role // .message.role // .type // empty)' 2>/dev/null
 }
 
 # Succeed when a user-role line is something the person typed. Claude Code also
