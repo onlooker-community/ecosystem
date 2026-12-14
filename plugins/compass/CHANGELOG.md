@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.13](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.12...compass-v0.10.13) (2026-12-14)
+
+
+### Bug Fixes
+
+* **compass:** judge the write the person asked for :compass: ([#684](https://github.com/onlooker-community/ecosystem/issues/684)) ([355e401](https://github.com/onlooker-community/ecosystem/commit/355e401b932aa7203f422fc567e645d013471e51))
+
 ## [0.10.12](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.11...compass-v0.10.12) (2026-12-12)
 
 
