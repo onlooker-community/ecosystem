@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.3](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.2...librarian-v0.34.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.34.2](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.1...librarian-v0.34.2) (2026-12-09)
 
 

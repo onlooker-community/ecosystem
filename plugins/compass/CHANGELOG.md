@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.14](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.13...compass-v0.10.14) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.10.13](https://github.com/onlooker-community/ecosystem/compare/compass-v0.10.12...compass-v0.10.13) (2026-12-14)
 
 
