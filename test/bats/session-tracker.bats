@@ -58,7 +58,7 @@ _slow_stub() {
 }
 
 _start_input() {
-  jq -cn --arg sid "$1" --arg cwd "$REPO_ROOT" \
+  jq -cn --arg sid "$1" --arg cwd "${2:-$REPO_ROOT}" \
     '{session_id: $sid, cwd: $cwd, hook_event_name: "SessionStart", source: "startup"}'
 }
 
@@ -76,16 +76,22 @@ _start_input() {
 }
 
 @test "a slow git does not hold up session-start-tracker" {
-  local stub start
+  # Its own repo on a named branch: CI checks a PR out at a detached HEAD,
+  # where there is no branch to record.
+  local repo="${BATS_TEST_TMPDIR}/repo" commit stub start
+  git init -q -b fixture-branch "$repo"
+  git -C "$repo" -c user.email=t@example.com -c user.name=Test commit -q --allow-empty -m init
+  commit=$(git -C "$repo" rev-parse --short HEAD)
   stub=$(_slow_stub git)
   start=$(date +%s)
-  run bash -c "printf '%s' '$(_start_input slow-git-001)' | PATH='${stub}:${PATH}' '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
+  run bash -c "printf '%s' '$(_start_input slow-git-001 "$repo")' | PATH='${stub}:${PATH}' '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
   [ "$status" -eq 0 ] || return 1
   [ "$(($(date +%s) - start))" -lt 4 ] || return 1
   await_events "session.start" 1 30 || return 1
   [ -f "${BATS_TEST_TMPDIR}/git-called" ] || return 1
   grep '"event_type":"session.start"' "$ONLOOKER_EVENTS_LOG" \
-    | jq -e 'select(.session_id == "slow-git-001") | .payload | has("git_branch") and has("git_commit")' >/dev/null
+    | jq -e --arg c "$commit" 'select(.session_id == "slow-git-001") | .payload
+      | .git_branch == "fixture-branch" and .git_commit == $c' >/dev/null
 }
 
 @test "the detached emit leaves exactly one final hook-health record for the run" {
