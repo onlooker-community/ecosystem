@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.5](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.4...ecosystem-v0.91.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **warden:** judge the content warden read, & and all :jigsaw: ([#688](https://github.com/onlooker-community/ecosystem/issues/688)) ([c4b45db](https://github.com/onlooker-community/ecosystem/commit/c4b45dbe025498de8ac177ba8b998030d19eedd3))
+
 ## [0.91.4](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.3...ecosystem-v0.91.4) (2026-12-15)
 
 
