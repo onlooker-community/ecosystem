@@ -2,13 +2,19 @@
 # Counsel SessionStart hook — weekly improvement brief injection.
 #
 # Fires at session start. If the last brief for this project is older than
-# synthesis_interval_days (default: 7), runs a Haiku synthesis pass over the
-# full event log and injects the resulting brief as additionalContext.
+# synthesis_interval_days (default: 7), starts counsel-refresh.sh detached and
+# does not wait for it. The refresh sends a Haiku synthesis pass the recent
+# end of the event log, payloads dropped, capped at capture.events_chars_max
+# (60,000 characters), and skips synthesis below capture.min_events. The new
+# brief lands at the next session start.
+#
+# This session injects the newest brief that already exists, once: a brief
+# already shown is not shown again.
 #
 # Skip conditions (all silent):
 #   - no project key (non-git directory)
-#   - brief is still fresh
-#   - fewer than min_events events in the lookback window
+#   - no brief yet
+#   - the newest brief was already injected
 #
 # Hook contract:
 #   - Always exits 0. Never blocks session start.
