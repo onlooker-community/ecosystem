@@ -7,7 +7,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 ## The short version
 
 - **Nothing is sent to Onlooker.** No plugin posts to onlooker.dev or to any Onlooker service. The only network traffic is model calls, historian's embedding host, and one `git ls-remote` (see [Other network traffic](#other-network-traffic)).
-- **Model calls go through your own Claude Code account**, as nested `claude -p` sessions. The content reaches the same provider your session already talks to. The cost is real, though: each call uses your plan or API usage. Warden is the one exception (see below).
+- **Model calls go through your own Claude Code account**, as nested `claude -p` sessions. The content reaches the same provider your session already talks to. The cost is real, though: each call uses your plan or API usage.
 - **Everything else stays on your machine**, under `$ONLOOKER_DIR`, which defaults to `~/.onlooker/`.
 - **Several stores are never pruned**, such as lineage's change ledger and archivist's notes. The shared event log and hook timing log are rotated monthly and kept for 90 days. See [Retention](#retention).
 
@@ -53,17 +53,13 @@ Every nested call runs `claude -p` with hooks, MCP servers, setting sources and 
 | tribunal (Stop gate) | `Stop`, only with `tribunal.stop_hook.enabled: true`, and only when the session left edited files dirty | 1, on **Opus 4.7** | The last 30,000 bytes of the raw transcript, not redacted, plus a `git diff --stat` | `tribunal.judges.model` | `plugins/tribunal/scripts/hooks/tribunal-stop-gate.sh` |
 | tribunal (`/tribunal`) | Only when you run it | Per round: 1 actor (Sonnet 4.6), 2 judges and 1 meta-judge (Opus 4.7). Up to 3 rounds, so up to 12 subagent runs | Your task and the work so far, as in-session subagents | agent frontmatter, `tribunal.judges.model` | `plugins/tribunal/skills/tribunal/SKILL.md` |
 | echo | Only when you run `scripts/measure-*.sh` by hand | 10+ per file measured | The whole file being measured | `echo.evaluation.model` | `plugins/echo/scripts/measure-judge-spread.sh` |
+| warden | `PostToolUse` on `WebFetch` and `Read`, only when the result gets a weak pattern match. Clean content and strong matches never reach the model | 3 in parallel (`warden.escalation.n`) | Up to 20,000 characters of the fetched page or file, with control characters and delimiter tags stripped. Secrets are not redacted. | `warden.escalation.model` | `plugins/warden/scripts/lib/warden-evaluator.sh` |
 
-### Warden is different
+### Warden
 
-Warden's escalation doesn't use `claude -p`. It calls the Anthropic API directly with `curl`, using the `ANTHROPIC_API_KEY` environment variable. That means:
+Until warden 0.8.10, warden called the Anthropic API directly with `curl` and the `ANTHROPIC_API_KEY` environment variable. That billed whoever owned the key, and on stock macOS every response was dropped ([ONL-347](https://linear.app/onlooker/issue/ONL-347)). It now uses `claude -p` like every other plugin, and it reads no key.
 
-- It is billed to whoever owns that key, not to your Claude Code login.
-- Without the key it makes no call at all, and relies on its pattern scan alone.
-- When it does escalate, it sends 3 requests in parallel, each carrying up to 20,000 characters of the fetched page or file. That content has control characters and delimiter tags stripped, but secrets are not redacted.
-- It escalates only when a `WebFetch` or `Read` result gets a weak pattern match. Clean content and strong matches never reach the model.
-
-`warden.escalation.enabled: false` turns it off. A known bug ([ONL-347](https://linear.app/onlooker/issue/ONL-347)) makes these responses fail on stock macOS, so there escalation currently costs requests without changing any verdicts.
+What warden sends is untrusted by definition: the page or file it suspects of carrying an injection. `warden.escalation.enabled: false` turns escalation off. Warden then relies on its pattern scan alone.
 
 ## What's stored
 
