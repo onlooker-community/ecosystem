@@ -2,7 +2,8 @@
 # Escalation evaluator for Warden — the LLM half of the hybrid scanner.
 #
 # Invoked only when the pattern floor returns a WEAK (borderline) signal and
-# escalation is enabled. Launches N independent Haiku calls that judge whether
+# escalation is enabled. Launches N independent `claude -p` calls (Haiku by
+# default, billed to the session's own account) that judge whether
 # the supplied excerpt contains a prompt-injection attempt, then aggregates
 # them by majority vote.
 #
@@ -34,69 +35,72 @@ SOURCE_TYPE: SOURCE_TYPE_PLACEHOLDER
 EXCERPT_PLACEHOLDER
 </source_content>'
 
-# Run a single evaluator call. Writes JSON to $output_file.
-# $1 prompt  $2 model  $3 temperature  $4 max_tokens  $5 output_file  $6 api_key_var
+# Strip leading/trailing markdown fences a model occasionally emits.
+_warden_strip_fences() {
+	printf '%s' "$1" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//'
+}
+
+# The first JSON object in a reply: from the first line with "{" to the next
+# line ending in "}". Haiku sometimes wraps the object in prose.
+_warden_first_object() {
+	printf '%s\n' "$1" | sed -n '/{/,/}[[:space:]]*$/{p;/}[[:space:]]*$/q;}'
+}
+
+# Run a single evaluator call via `claude -p`. Writes JSON to $output_file.
+# $1 prompt  $2 model  $3 timeout (seconds)  $4 output_file  $5 run dir
+#
+# This used to POST to the Messages API with curl and $ANTHROPIC_API_KEY
+# (ONL-347). That billed whichever account owned the key, not the session's;
+# put the key in argv, where `ps` shows it; and split the status line off with
+# GNU-only `head -n -1`, so on stock macOS every response was dropped. The
+# session's own `claude -p` has none of those problems, and it is how compass
+# already runs its evaluators: same flags, for the same reasons.
 _warden_run_single_eval() {
 	local prompt="$1"
 	local model="$2"
-	local temperature="$3"
-	local max_tokens="$4"
-	local output_file="$5"
-	local api_key_var="${6:-ANTHROPIC_API_KEY}"
-	local api_key="${!api_key_var:-}"
+	local timeout_secs="$3"
+	local output_file="$4"
+	local run_dir="${5:-.}"
 
-	[[ -z "$api_key" ]] && { printf '{"error":"no_api_key"}' > "$output_file"; return 1; }
+	# Run the claude that is running this session, not whatever `claude` PATH
+	# finds, which may be an account picker or a logged-out install (ONL-330).
+	local claude_bin="claude"
+	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
 
-	local request_body
-	request_body=$(jq -n \
-		--arg model "$model" \
-		--argjson temp "$temperature" \
-		--argjson max_tokens "$max_tokens" \
-		--arg prompt "$prompt" \
-		'{
-			model: $model,
-			max_tokens: $max_tokens,
-			temperature: $temp,
-			messages: [{"role": "user", "content": $prompt}]
-		}' 2>/dev/null) || { printf '{"error":"request_build_failed"}' > "$output_file"; return 1; }
-
-	local http_response http_code response_body
-	http_response=$(curl -s -w '\n%{http_code}' \
-		-X POST "https://api.anthropic.com/v1/messages" \
-		-H "x-api-key: ${api_key}" \
-		-H "anthropic-version: 2023-06-01" \
-		-H "content-type: application/json" \
-		-d "$request_body" \
-		--max-time "${_WARDEN_EVAL_MAX_TIME:-15}" \
-		2>/dev/null) || { printf '{"error":"curl_failed"}' > "$output_file"; return 1; }
-
-	http_code=$(printf '%s' "$http_response" | tail -n1)
-	response_body=$(printf '%s' "$http_response" | head -n -1)
-
-	if [[ "$http_code" == "429" ]]; then
-		sleep 2
-		http_response=$(curl -s -w '\n%{http_code}' \
-			-X POST "https://api.anthropic.com/v1/messages" \
-			-H "x-api-key: ${api_key}" \
-			-H "anthropic-version: 2023-06-01" \
-			-H "content-type: application/json" \
-			-d "$request_body" \
-			--max-time "${_WARDEN_EVAL_MAX_TIME:-15}" \
-			2>/dev/null) || { printf '{"error":"curl_failed_retry"}' > "$output_file"; return 1; }
-		http_code=$(printf '%s' "$http_response" | tail -n1)
-		response_body=$(printf '%s' "$http_response" | head -n -1)
+	if ! command -v "$claude_bin" >/dev/null 2>&1; then
+		printf '{"error":"claude_cli_missing"}' > "$output_file"
+		return 1
 	fi
 
-	if [[ "$http_code" != "200" ]]; then
-		printf '{"error":"http_%s"}' "$http_code" > "$output_file"
+	# The prompt carries the ingested excerpt, so it goes in on stdin, never
+	# argv. The flags keep the nested session to one turn with no hooks, no
+	# thinking, no CLAUDE.md or memory, and no MCP servers (see compass's
+	# evaluator for the measurements behind each).
+	local prompt_file
+	prompt_file=$(mktemp -t warden-prompt.XXXXXX 2>/dev/null) || prompt_file="/tmp/warden-prompt.$$.${RANDOM}"
+	printf '%s' "$prompt" > "$prompt_file"
+
+	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
+		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
+	[[ -n "$model" ]] && args+=(--model "$model")
+
+	local response="" rc=0
+	if command -v timeout >/dev/null 2>&1; then
+		response=$(cd "$run_dir" && MAX_THINKING_TOKENS=0 timeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>/dev/null) || rc=$?
+	elif command -v gtimeout >/dev/null 2>&1; then
+		response=$(cd "$run_dir" && MAX_THINKING_TOKENS=0 gtimeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>/dev/null) || rc=$?
+	else
+		response=$(cd "$run_dir" && MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" <"$prompt_file" 2>/dev/null) || rc=$?
+	fi
+	rm -f "$prompt_file" 2>/dev/null || true
+
+	if [[ "$rc" -ne 0 || -z "$response" ]]; then
+		printf '{"error":"empty_response"}' > "$output_file"
 		return 1
 	fi
 
 	local content
-	content=$(printf '%s' "$response_body" | jq -r '.content[0].text // empty' 2>/dev/null) || {
-		printf '{"error":"parse_failed"}' > "$output_file"
-		return 1
-	}
+	content=$(_warden_first_object "$(_warden_strip_fences "$response")")
 
 	# Validate the model returned parseable JSON with an is_injection field.
 	local verdict
@@ -138,21 +142,13 @@ warden_evaluate() {
 	local excerpt="$2"
 	local prior_threat_type="${3:-prompt_injection}"
 
-	local model n_samples temperature max_tokens timeout_secs min_valid
+	local model n_samples timeout_secs min_valid
 	model=$(warden_config_get '.warden.escalation.model')
 	model="${model:-claude-haiku-4-5-20251001}"
 	n_samples=$(warden_config_int '.warden.escalation.n' 3)
-	temperature=$(warden_config_get '.warden.escalation.temperature')
-	temperature="${temperature:-0.0}"
-	max_tokens=$(warden_config_get '.warden.escalation.max_output_tokens')
-	max_tokens="${max_tokens:-192}"
 	timeout_secs=$(warden_config_get '.warden.escalation.sample_timeout_seconds')
 	timeout_secs="${timeout_secs:-12}"
 	min_valid=$(warden_config_int '.warden.escalation.min_valid_samples' 2)
-
-	# Bound each curl call by the configured per-sample timeout (not a hard-coded
-	# 15s). Visible to the subshells spawned below as a plain shell global.
-	_WARDEN_EVAL_MAX_TIME="$timeout_secs"
 
 	local prompt
 	prompt=$(_warden_build_prompt "$source_type" "$excerpt")
@@ -165,7 +161,7 @@ warden_evaluate() {
 	for (( i=0; i<n_samples; i++ )); do
 		local out_file="${tmp_dir}/sample_${i}.json"
 		(
-			_warden_run_single_eval "$prompt" "$model" "$temperature" "$max_tokens" "$out_file"
+			_warden_run_single_eval "$prompt" "$model" "$timeout_secs" "$out_file" "$tmp_dir"
 		) &
 		pids+=($!)
 	done

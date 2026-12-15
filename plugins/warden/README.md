@@ -66,8 +66,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
       "borderline_only": true,
       "model": "claude-haiku-4-5-20251001",
       "n": 3,
-      "temperature": 0.0,
-      "max_output_tokens": 192,
       "sample_timeout_seconds": 12,
       "min_valid_samples": 2
     },
@@ -93,14 +91,14 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `escalation.borderline_only` | `true` | Escalate only weak/borderline hits, never clean content. |
 | `escalation.model` | `claude-haiku-4-5-20251001` | Model used for the evaluator panel. |
 | `escalation.n` | `3` | Number of parallel evaluator samples (majority vote). |
-| `escalation.temperature` | `0.0` | Sampling temperature for the evaluator. |
-| `escalation.max_output_tokens` | `192` | Token ceiling per evaluator sample. |
 | `escalation.sample_timeout_seconds` | `12` | Per-sample wall-clock timeout. |
 | `escalation.min_valid_samples` | `2` | Minimum valid samples required to form a verdict. |
 | `gate.blocked_tools` | `["Write", "Edit", "MultiEdit", "Bash"]` | Tools blocked while the gate is closed. |
 | `gate.clear_policy` | `user_override_only` | How a closed gate may be cleared. Only explicit user override is supported. |
 
 On escalation, only a sanitized, length-capped excerpt of the ingested content is sent to the evaluator model. Setting `escalation.enabled: false` disables all egress — Warden then relies on the deterministic pattern floor alone.
+
+Each escalation runs `escalation.n` one-turn `claude -p` calls (three by default) as the Claude Code account you are signed in to, so they count against that account's usage like any other request. No API key is needed or read. Only borderline content escalates: a strong hit closes the gate without a model call, and clean content never reaches one.
 
 ## The gate model
 
