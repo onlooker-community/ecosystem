@@ -12,7 +12,7 @@
 # Bash call doesn't see the edit as new work and record it a second time.
 #
 # Hook contract: always exits 0; never blocks the tool. Skips silently when
-# disabled, when the path is ignored, or when the file is outside the repo.
+# the path is ignored or the file is outside the repo.
 
 set -uo pipefail
 
