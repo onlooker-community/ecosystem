@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.8](https://github.com/onlooker-community/ecosystem/compare/curator-v0.8.7...curator-v0.8.8) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.8.7](https://github.com/onlooker-community/ecosystem/compare/curator-v0.8.6...curator-v0.8.7) (2026-11-22)
 
 

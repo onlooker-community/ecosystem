@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.12](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.11...scribe-v0.11.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.11.11](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.10...scribe-v0.11.11) (2026-12-13)
 
 

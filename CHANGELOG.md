@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.6](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.5...ecosystem-v0.91.6) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.91.5](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.4...ecosystem-v0.91.5) (2026-12-15)
 
 

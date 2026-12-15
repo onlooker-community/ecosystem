@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.3](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.11.2...tribunal-v1.11.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [1.11.2](https://github.com/onlooker-community/ecosystem/compare/tribunal-v1.11.1...tribunal-v1.11.2) (2026-12-09)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.12](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.11...counsel-v0.13.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* stop shipping config keys that no code acts on :broom: ([#690](https://github.com/onlooker-community/ecosystem/issues/690)) ([07bc978](https://github.com/onlooker-community/ecosystem/commit/07bc978813a799625de81f9ad469a3da3164525e))
+
 ## [0.13.11](https://github.com/onlooker-community/ecosystem/compare/counsel-v0.13.10...counsel-v0.13.11) (2026-12-14)
 
 
