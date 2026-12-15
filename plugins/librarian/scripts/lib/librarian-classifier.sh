@@ -11,8 +11,6 @@
 #
 # Config inputs (read via librarian_config_get from the caller):
 #   librarian.classifier.model              Anthropic model id
-#   librarian.classifier.temperature        Sampling temperature
-#   librarian.classifier.max_output_tokens  Output cap
 #   librarian.classifier.min_classifier_confidence  Drop below this
 
 # Hard wall-clock ceiling for a single classifier call.
@@ -133,14 +131,11 @@ EOF
 # Call the classifier for one artifact. Prints the model's JSON output or
 # empty string on error.
 #
-# Usage: librarian_classifier_call <artifact_json> <model> <temperature>
-#                                  <max_output_tokens> [memory_index]
+# Usage: librarian_classifier_call <artifact_json> <model> [memory_index]
 librarian_classifier_call() {
 	local artifact="$1"
 	local model="${2:-}"
-	local temperature="${3:-0.2}"
-	local max_tokens="${4:-256}"
-	local memory_index="${5:-}"
+	local memory_index="${3:-}"
 
 	# The claude running this session, not whatever PATH finds (ONL-330).
 	local claude_bin="claude"

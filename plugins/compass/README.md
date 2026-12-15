@@ -56,8 +56,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
     "evaluator": {
       "model": "claude-haiku-4-5-20251001",
       "n": 5,
-      "temperature": 0.3,
-      "max_output_tokens": 128,
       "sample_timeout_seconds": 8,
       "min_valid_samples": 3
     },
@@ -80,7 +78,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
     "max_checks_per_turn": 3,
     "min_context_chars": 80,
     "context_chars_max": 2000,
-    "include_file_contents": false,
     "skip_globs": ["**/*.lock", "**/*.sum", "**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**"],
     "error_policy": "closed",
     "circuit_breaker": {
@@ -88,9 +85,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
       "consecutive_failures_to_open": 3,
       "open_duration_seconds": 300,
       "open_behavior": "fail_open"
-    },
-    "intervention": {
-      "recheck_limit": 1
     }
   }
 }
@@ -100,8 +94,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 |-----|---------|-------------|
 | `evaluator.model` | `claude-haiku-4-5-20251001` | Model used for each evaluation sample. Haiku is fast and cheap; the convergence prompt does not require deep reasoning. |
 | `evaluator.n` | `5` | Number of parallel evaluation samples launched per check. |
-| `evaluator.temperature` | `0.3` | Sampling temperature. The noise floor at `n=5`, `temperature=0.3` is ~0.62–0.65 for unambiguous tasks, which informs the `confidence_threshold` default. |
-| `evaluator.max_output_tokens` | `128` | Token ceiling per sample. The evaluator returns a small JSON object, so this is intentionally tight. |
 | `evaluator.sample_timeout_seconds` | `8` | Per-sample watchdog. Samples not returned within this window are killed and excluded. |
 | `evaluator.min_valid_samples` | `3` | Minimum number of samples that must return valid JSON. Below this, the `error_policy` is applied. |
 | `confidence_threshold` | `0.65` | Mean score below which the write is blocked. Set at the top of the noise floor; raise after running calibration rather than lowering blindly. |
@@ -114,19 +106,17 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `max_checks_per_turn` | `3` | Per-turn evaluation budget. Writes beyond this skip with reason `turn_budget_exhausted`. |
 | `min_context_chars` | `80` | Minimum sanitized context length. Shorter context skips with reason `insufficient_context`. |
 | `context_chars_max` | `2000` | Maximum characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) sent to the evaluator. At 600, the evaluator read the cut as a broken write and blocked a third of long Edits. Set to `0` to send none of a Write's or Edit's content. A Bash command is still sent, up to 2000 characters, because it is the tool's input. |
-| `include_file_contents` | `false` | When `false`, file contents are never sent to the evaluator — only tool name, file path, operation type, prior turn excerpt, and context excerpt. |
 | `skip_globs` | lock/sum/`node_modules`/`.git`/`dist`/`build` patterns | Paths matching any glob skip evaluation entirely. |
 | `error_policy` | `"closed"` | `closed` blocks on evaluator failure; `open` passes the write through. Either way the gate emits `compass.check.errored`, with `blocked` saying which. |
 | `circuit_breaker.enabled` | `true` | Enables the session-scoped circuit breaker. |
 | `circuit_breaker.consecutive_failures_to_open` | `3` | Consecutive evaluator failures before the circuit opens. |
 | `circuit_breaker.open_duration_seconds` | `300` | How long the circuit stays open (failing open) before attempting to close. While open, writes skip with reason `circuit_open`. |
-| `intervention.recheck_limit` | `1` | Maximum re-checks per intervention after a user supplies clarification. |
 
 The plugin's `config.json` is the source of truth for available knobs.
 
 ### Data egress
 
-Every evaluation sends content to the `evaluator.model` API endpoint. With `include_file_contents: false` (the default), Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the first `context_chars_max` characters of what is being written. For a Write that is the start of the new file's content, and for an Edit the old and new text; the rest of the file is never sent. Your own messages are sent only if you set `transcript.user_turn_chars_max` above `0`. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Before ONL-341, a `0` here meant no limit and sent the whole field. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
+Every evaluation sends content to `evaluator.model` through `claude -p`, as the account you are signed in to. Compass sends only the tool name, file path, operation type, bash command string (command only, not stdin), the prior assistant turn excerpt, and the first `context_chars_max` characters of what is being written. For a Write that is the start of the new file's content, and for an Edit the old and new text; the rest of the file is never sent. Your own messages are sent only if you set `transcript.user_turn_chars_max` above `0`. For near-zero egress, set `context_chars_max: 0` and `transcript.prior_turn_chars_max: 0`. Before ONL-341, a `0` here meant no limit and sent the whole field. Compass cannot auto-detect sensitive paths; for sensitive repositories, set `enabled: false`.
 
 ## Storage layout
 

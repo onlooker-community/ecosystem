@@ -99,8 +99,6 @@ log() { printf '[cartographer] %s\n' "$*" >>"$CARTOGRAPHER_DIR/audit.log" 2>&1; 
 	log "warning: total_timeout_seconds=${_total_timeout} is less than 3× phase_timeout_seconds=${_phase_timeout}; phases may be killed early"
 _model_extraction=$(cartographer_config_model_extraction)
 _model_synthesis=$(cartographer_config_model_synthesis)
-_max_tokens_extraction=$(cartographer_config_max_output_tokens_extraction)
-_max_tokens_synthesis=$(cartographer_config_max_output_tokens_synthesis)
 _exclude_json=$(cartographer_config_exclude_paths)
 _undocumented_enabled=$(cartographer_config_undocumented_enabled)
 _undocumented_globs=$(cartographer_config_undocumented_globs)
@@ -209,7 +207,7 @@ run_relate() {
 	findings=$($_TIMEOUT_CMD "$_phase_timeout" bash -c \
 		"source '$PLUGIN_ROOT/scripts/lib/cartographer-analyze.sh'
 		 cartographer_analyze_contradiction '$DISCOVERED_FILES' \
-		   '$_model_extraction' '$_max_tokens_extraction' '$_phase_timeout'" \
+		   '$_model_extraction' '$_phase_timeout'" \
 		2>>"$CARTOGRAPHER_DIR/audit.log") || {
 		# No PHASES_FAILED append here: main()'s `||` clause owns that for every
 		# phase. Doing both recorded one failure twice (ecosystem-449.63).
@@ -248,7 +246,7 @@ run_synthesize() {
 		stale_findings=$($_TIMEOUT_CMD "$_phase_timeout" bash -c \
 			"source '$PLUGIN_ROOT/scripts/lib/cartographer-analyze.sh'
 			 cartographer_analyze_stale_ref '$DISCOVERED_FILES' '$REPO_ROOT' \
-			   '$_model_synthesis' '$_max_tokens_synthesis' '$_phase_timeout'" \
+			   '$_model_synthesis' '$_phase_timeout'" \
 			2>>"$CARTOGRAPHER_DIR/audit.log") || {
 			log "phase=synthesize stale_ref analyzer failed"
 			PHASES_FAILED+=("stale_ref")
@@ -260,7 +258,7 @@ run_synthesize() {
 		scope_findings=$($_TIMEOUT_CMD "$_phase_timeout" bash -c \
 			"source '$PLUGIN_ROOT/scripts/lib/cartographer-analyze.sh'
 			 cartographer_analyze_scope_collision '$GLOBAL_FILES' '$DISCOVERED_FILES' \
-			   '$_model_synthesis' '$_max_tokens_synthesis' '$_phase_timeout'" \
+			   '$_model_synthesis' '$_phase_timeout'" \
 			2>>"$CARTOGRAPHER_DIR/audit.log") || {
 			log "phase=synthesize scope_collision analyzer failed"
 			PHASES_FAILED+=("scope_collision")

@@ -294,22 +294,18 @@ scribe_distill() {
 	fi
 
 	# Resolve config.
-	local model timeout_s max_tokens temperature transcript_chars_max
+	local model timeout_s transcript_chars_max
 	model=$(scribe_config_get '.scribe.evaluator.model')
 	[[ -z "$model" || "$model" == "null" ]] && model="claude-haiku-4-5-20251001"
 	timeout_s=$(scribe_config_get '.scribe.evaluator.timeout')
 	[[ -z "$timeout_s" || "$timeout_s" == "null" ]] && timeout_s="60"
-	max_tokens=$(scribe_config_get '.scribe.evaluator.max_tokens')
-	[[ -z "$max_tokens" || "$max_tokens" == "null" ]] && max_tokens="2048"
-	temperature=$(scribe_config_get '.scribe.evaluator.temperature')
-	[[ -z "$temperature" || "$temperature" == "null" ]] && temperature="0.3"
 	transcript_chars_max=$(scribe_config_get '.scribe.capture.transcript_chars_max')
 	[[ -z "$transcript_chars_max" || "$transcript_chars_max" == "null" ]] && transcript_chars_max="40000"
 
 	# Run extraction.
 	local intent_json
 	intent_json=$(scribe_extract_intent \
-		"$transcript_path" "$model" "$timeout_s" "$max_tokens" "$temperature" "$transcript_chars_max") || {
+		"$transcript_path" "$model" "$timeout_s" "$transcript_chars_max") || {
 		printf 'scribe_distill: extraction failed for session %s\n' "$session_id" >&2
 		_scribe_emit_error "extraction_failed"
 		return 1

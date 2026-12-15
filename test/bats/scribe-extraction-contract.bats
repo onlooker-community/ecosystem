@@ -80,7 +80,7 @@ _transcript() {
   local f="${BATS_TEST_TMPDIR}/t.jsonl"
   _transcript "$f" 4
 
-  run scribe_extract_intent "$f" "claude-haiku-4-5-20251001" 60 2048 0.3 40000
+  run scribe_extract_intent "$f" "claude-haiku-4-5-20251001" 60 40000
   [ "$status" -eq 0 ] || return 1
   printf '%s' "$output" | "$REAL_JQ" -e '.summary == "s"' >/dev/null
 }
@@ -90,7 +90,7 @@ _transcript() {
   local f="${BATS_TEST_TMPDIR}/t.jsonl"
   _transcript "$f" 4
 
-  scribe_extract_intent "$f" "claude-haiku-4-5-20251001" 60 2048 0.3 40000 >/dev/null || true
+  scribe_extract_intent "$f" "claude-haiku-4-5-20251001" 60 40000 >/dev/null || true
 
   [ -f "$ARGV_LOG" ] || return 1
   ! grep -qx -- '--max-tokens' "$ARGV_LOG" || return 1
@@ -111,7 +111,7 @@ STUB
   _transcript "$f" 4
 
   local stderr_out
-  stderr_out=$(scribe_extract_intent "$f" "m" 60 2048 0.3 40000 2>&1 >/dev/null) || true
+  stderr_out=$(scribe_extract_intent "$f" "m" 60 40000 2>&1 >/dev/null) || true
   [[ "$stderr_out" == *"something the operator needs to see"* ]] || return 1
   [ -n "$stderr_out" ]
 }
@@ -144,7 +144,7 @@ STUB
 set -uo pipefail
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/scribe-config.sh"
 source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/scribe-extract.sh"
-scribe_extract_intent "$1" "m" 60 2048 0.3 "$2"
+scribe_extract_intent "$1" "m" 60 "$2"
 DRV
   PROMPT_LOG="${BATS_TEST_TMPDIR}/prompt" PATH="${STUB_BIN}:${PATH}" \
     run bash "${BATS_TEST_TMPDIR}/drive.sh" "$transcript" "$cap"

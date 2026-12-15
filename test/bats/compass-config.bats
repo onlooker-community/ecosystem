@@ -19,7 +19,7 @@ setup() {
 	# Overlay key is picked up.
 	[ "$(compass_config_get '.compass.evaluator.n')" = "7" ]
 	# Defaults under the same parent key survive the deep merge.
-	[ "$(compass_config_get '.compass.evaluator.temperature')" = "0.3" ]
+	[ "$(compass_config_get '.compass.evaluator.sample_timeout_seconds')" = "8" ]
 	[ "$(compass_config_get '.compass.confidence_threshold')" = "0.65" ]
 	[ "$(compass_config_get '.compass.stddev_threshold')" = "0.2" ]
 }

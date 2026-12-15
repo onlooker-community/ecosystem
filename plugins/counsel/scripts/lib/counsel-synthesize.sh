@@ -5,7 +5,7 @@
 # improvement brief. The brief is returned as a JSON object.
 #
 # Exposes:
-#   counsel_synthesize <events_text> <model> <timeout_s> <max_tokens> <temperature>
+#   counsel_synthesize <events_text> <model> <timeout_s>
 #     Echoes a JSON object on success, empty string on failure.
 #     JSON shape:
 #       {
@@ -69,12 +69,6 @@ counsel_synthesize() {
 	local events_text="${1:-}"
 	local model="${2:-claude-haiku-4-5-20251001}"
 	local timeout_s="${3:-90}"
-	# shellcheck disable=SC2034  # accepted for call-site compatibility; the
-	# claude CLI print mode exposes no max-tokens/temperature flags, so neither
-	# is forwarded (see claude_args below).
-	local max_tokens="${4:-4096}"
-	# shellcheck disable=SC2034
-	local temperature="${5:-0.4}"
 
 	[[ -z "$events_text" ]] && return 1
 

@@ -58,12 +58,10 @@ All options are optional. Defaults shown:
     "phase_timeout_seconds": 180,
     "total_timeout_seconds": 600,
     "extraction": {
-      "model": "claude-haiku-4-5-20251001",
-      "max_output_tokens": 2048
+      "model": "claude-haiku-4-5-20251001"
     },
     "synthesis": {
-      "model": "claude-haiku-4-5-20251001",
-      "max_output_tokens": 2048
+      "model": "claude-haiku-4-5-20251001"
     },
     "exclude_paths": [
       "node_modules", ".git", "vendor", ".venv",

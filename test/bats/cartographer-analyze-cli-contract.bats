@@ -57,28 +57,28 @@ STUB
 }
 
 @test "contradiction analysis survives the CLI's real argument contract" {
-	run cartographer_analyze_contradiction "$PROJECT_FILES" "claude-haiku-4-5-20251001" 2048 10
+	run cartographer_analyze_contradiction "$PROJECT_FILES" "claude-haiku-4-5-20251001" 10
 	[ "$status" -eq 0 ] || return 1
 	[ "$output" != "[]" ] || return 1
 	[[ "$output" == *'"type": "contradiction"'* || "$output" == *'"type":"contradiction"'* ]]
 }
 
 @test "stale_ref analysis survives the CLI's real argument contract" {
-	run cartographer_analyze_stale_ref "$PROJECT_FILES" "$FIXTURE_REPO" "claude-haiku-4-5-20251001" 2048 10
+	run cartographer_analyze_stale_ref "$PROJECT_FILES" "$FIXTURE_REPO" "claude-haiku-4-5-20251001" 10
 	[ "$status" -eq 0 ] || return 1
 	[ "$output" != "[]" ]
 }
 
 @test "scope_collision analysis survives the CLI's real argument contract" {
-	run cartographer_analyze_scope_collision "$GLOBAL_FILES" "$PROJECT_FILES" "claude-haiku-4-5-20251001" 2048 10
+	run cartographer_analyze_scope_collision "$GLOBAL_FILES" "$PROJECT_FILES" "claude-haiku-4-5-20251001" 10
 	[ "$status" -eq 0 ] || return 1
 	[ "$output" != "[]" ]
 }
 
 @test "no analyzer passes --max-tokens to the CLI" {
-	cartographer_analyze_contradiction "$PROJECT_FILES" "m" 2048 10 >/dev/null
-	cartographer_analyze_stale_ref "$PROJECT_FILES" "$FIXTURE_REPO" "m" 2048 10 >/dev/null
-	cartographer_analyze_scope_collision "$GLOBAL_FILES" "$PROJECT_FILES" "m" 2048 10 >/dev/null
+	cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10 >/dev/null
+	cartographer_analyze_stale_ref "$PROJECT_FILES" "$FIXTURE_REPO" "m" 10 >/dev/null
+	cartographer_analyze_scope_collision "$GLOBAL_FILES" "$PROJECT_FILES" "m" 10 >/dev/null
 	# Vacuous-pass guard: prove the analyzers actually reached the CLI before
 	# concluding they reached it without the flag.
 	[ -s "$CLAUDE_ARGV_LOG" ] || return 1
@@ -100,7 +100,7 @@ exit 1
 STUB
 	chmod +x "${STUB_BIN}/claude"
 
-	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 2048 10
+	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10
 	[ "$status" -eq 1 ] || return 1
 	[[ "$output" == *"--some-future-flag"* ]]
 }
@@ -114,7 +114,7 @@ printf '%s' '[]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
 
-	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 2048 10
+	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10
 	[ "$status" -eq 0 ] || return 1
 	[[ "$output" != *"NOISY-DEPRECATION-WARNING"* ]]
 }
@@ -128,7 +128,7 @@ STUB
 # real analyzer prompt: 146s uncapped, 143s capped. The phase budget, not the
 # turn count, is what these calls actually exceed (ecosystem-449.64).
 @test "analyzers cap the CLI at a single turn" {
-	cartographer_analyze_contradiction "$PROJECT_FILES" "m" 2048 10 >/dev/null
+	cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10 >/dev/null
 	[ -s "$CLAUDE_ARGV_LOG" ] || return 1
 	grep -q -- '--max-turns 1' "$CLAUDE_ARGV_LOG"
 }
@@ -157,8 +157,8 @@ _modern_bash() {
 	run "$sh" -c '
 		set -e
 		source "$1"
-		cartographer_analyze_stale_ref "$2" "$3" m 2048 10 >/dev/null
-		cartographer_analyze_contradiction "$2" m 2048 10 >/dev/null
+		cartographer_analyze_stale_ref "$2" "$3" m 10 >/dev/null
+		cartographer_analyze_contradiction "$2" m 10 >/dev/null
 	' _ "${PLUGIN_ROOT}/scripts/lib/cartographer-analyze.sh" "$PROJECT_FILES" "$FIXTURE_REPO"
 	[ "$status" -eq 0 ]
 }

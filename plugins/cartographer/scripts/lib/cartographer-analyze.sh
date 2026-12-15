@@ -11,9 +11,9 @@
 # Findings are normalized and returned for deduplication + storage.
 #
 # Usage:
-#   cartographer_analyze_contradiction  <files_json> <model> <max_tokens> <phase_timeout>
-#   cartographer_analyze_stale_ref      <files_json> <repo_root> <model> <max_tokens> <phase_timeout>
-#   cartographer_analyze_scope_collision <global_files_json> <project_files_json> <model> <max_tokens> <phase_timeout>
+#   cartographer_analyze_contradiction  <files_json> <model> <phase_timeout>
+#   cartographer_analyze_stale_ref      <files_json> <repo_root> <model> <phase_timeout>
+#   cartographer_analyze_scope_collision <global_files_json> <project_files_json> <model> <phase_timeout>
 #
 # Note: contradiction detection also flags dead_rule findings in a single LLM pass.
 #
@@ -41,11 +41,11 @@ _cartographer_read_files_for_prompt() {
 # genuine "no findings" looked identical from the outside, so audit.log recorded
 # "phase=relate timeout or error" for three months without ever saying why.
 #
-# The analyzers still take a $max_tokens argument and deliberately do not
-# forward it. `claude -p` exposes no output-token cap and rejects --max-tokens
+# No output-token cap. `claude -p` exposes none and rejects --max-tokens
 # outright ("error: unknown option '--max-tokens'", exit 1); passing it meant
 # every analysis cartographer ever attempted failed in milliseconds. counsel
-# (#79) and scribe fixed the same defect; cartographer kept all three call sites.
+# (#79) and scribe fixed the same defect. The analyzers kept an ignored
+# $max_tokens argument and config kept the keys until ONL-350 removed both.
 #
 # The prompt has to be the whole input (ONL-255). The prompt already carries the
 # instruction files under audit, so the nested session must not load its own
@@ -82,8 +82,7 @@ _cartographer_run_cli() {
 cartographer_analyze_contradiction() {
 	local files_json="$1"
 	local model="${2:-claude-haiku-4-5-20251001}"
-	local max_tokens="${3:-2048}"
-	local timeout_s="${4:-60}"
+	local timeout_s="${3:-60}"
 
 	local corpus
 	corpus=$(_cartographer_read_files_for_prompt "$files_json")
@@ -142,8 +141,7 @@ cartographer_analyze_stale_ref() {
 	local files_json="$1"
 	local repo_root="$2"
 	local model="${3:-claude-haiku-4-5-20251001}"
-	local max_tokens="${4:-2048}"
-	local timeout_s="${5:-60}"
+	local timeout_s="${4:-60}"
 
 	# bash pre-pass: extract path-like tokens and test on filesystem
 	local candidates=""
@@ -225,8 +223,7 @@ cartographer_analyze_scope_collision() {
 	local global_json="$1"
 	local project_json="$2"
 	local model="${3:-claude-haiku-4-5-20251001}"
-	local max_tokens="${4:-2048}"
-	local timeout_s="${5:-60}"
+	local timeout_s="${4:-60}"
 
 	local global_files project_files
 	global_files=$(_cartographer_read_files_for_prompt "$global_json")

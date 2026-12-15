@@ -13,9 +13,7 @@
       "date_grace_period_days": 14
     },
     "reference_check": {
-      "enabled": true,
-      "check_urls": false,
-      "url_allowlist": []
+      "enabled": true
     },
     "usage_tracker": {
       "enabled": false,

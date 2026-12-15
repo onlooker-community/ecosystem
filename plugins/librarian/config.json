@@ -4,6 +4,7 @@
   "librarian": {
     "auto_promote": false,
     "auto_promote_threshold": 0.85,
+    "_auto_promote_note": "Reserved. Auto-promotion is the opt-in ADR-001 describes, and it is not built yet: setting auto_promote to true today does nothing, and nothing reads auto_promote_threshold. Proposals always wait for /librarian review.",
     "memory_store_path": "${CLAUDE_CONFIG_DIR}/projects/${CLAUDE_PROJECT_ENCODED}/memory",
     "scan": {
       "trigger": "SessionEnd",
@@ -13,8 +14,6 @@
     },
     "classifier": {
       "model": "claude-haiku-4-5-20251001",
-      "temperature": 0.2,
-      "max_output_tokens": 256,
       "min_classifier_confidence": 0.6,
       "timeout_seconds": 120
     },
