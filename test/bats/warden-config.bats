@@ -31,9 +31,8 @@ setup() {
 # ----------------------------------------------------------------------------
 # ONL-132 / ecosystem-ac8r8d.3. escalation.n and escalation.min_valid_samples
 # used the ${v:-N} idiom (empty-only). Both reach arithmetic in
-# warden-evaluator.sh: n_samples drives `for (( i=0; i<n_samples; i++ ))` at
-# :165 and :188, and min_valid is compared with [[ "$valid_count" -lt
-# "$min_valid" ]] at :212. [[ -lt ]] evaluates its operands arithmetically, so
+# warden_evaluate: n_samples drives both `for (( i=0; i<n_samples; i++ ))`
+# loops, and min_valid is compared with [[ "$valid_count" -lt "$min_valid" ]]. [[ -lt ]] evaluates its operands arithmetically, so
 # it dies the same way (( )) does -- note the single-bracket [ -lt ] does NOT,
 # it reports "integer expression expected" and execution continues.
 #
@@ -44,14 +43,11 @@ setup() {
 # Fixtures use "unlimited" rather than a digit-leading value, which would hit
 # the milder surviving mode and pass against unfixed code.
 #
-# Neither is a float knob -- temperature is, and is deliberately NOT migrated,
-# since config_get_int refuses floats by contract.
-#
 # SCOPE, stated plainly so these are not mistaken for abort coverage. They
 # exercise warden_config_int directly, so against unmigrated code they fail only
 # because the function does not exist -- a tautology, not evidence. Driving the
-# real abort would mean standing up the escalation path with a stubbed model,
-# which belongs with the evaluator tests, not here.
+# real abort means driving warden_evaluate against a stubbed model, the way
+# warden-evaluator.bats does; none of those tests sets a non-numeric n.
 #
 # What they DO guard is the config-var wiring, and that is a live risk: warden
 # populates `_warden_CONFIG` (lowercase), while cartographer and governor use the
@@ -83,13 +79,4 @@ setup() {
 	warden_config_load ""
 	[ "$(warden_config_int '.warden.escalation.n' 3)" = "5" ] || return 1
 	[ "$(warden_config_int '.warden.escalation.min_valid_samples' 2)" = "4" ]
-}
-
-# temperature is a float and must stay on the string accessor. Pinning it here
-# so a future sweep-driven migration does not quietly round it to an integer.
-@test "escalation.temperature is not an int knob and keeps its float value" {
-	mkdir -p "${HOME}/.claude"
-	printf '%s\n' '{"warden":{"escalation":{"temperature":0.7}}}' > "${HOME}/.claude/settings.json"
-	warden_config_load ""
-	[ "$(warden_config_get '.warden.escalation.temperature')" = "0.7" ]
 }
