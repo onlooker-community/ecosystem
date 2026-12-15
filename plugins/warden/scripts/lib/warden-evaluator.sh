@@ -113,12 +113,31 @@ _warden_run_single_eval() {
 	printf '%s' "$content" > "$output_file"
 }
 
+# Echo $1 with the first $2 in it replaced by $3, taken literally.
+#
+# ${t/x/$v} is not literal. From bash 5.2 an & in $v stands for the match, so
+# an ingested "a && b" reached the evaluator as two copies of the
+# placeholder's name. Quoting $v fixes 5.2 and breaks 3.2, macOS's /bin/bash,
+# which keeps the quotes. Splitting around the match means the same thing in
+# every bash (ONL-357; compass's _compass_fill, ONL-345).
+_warden_fill() {
+	local template="$1" placeholder="$2" value="$3"
+	if [[ "$template" != *"$placeholder"* ]]; then
+		printf '%s' "$template"
+		return
+	fi
+	printf '%s%s%s' "${template%%"$placeholder"*}" "$value" "${template#*"$placeholder"}"
+}
+
+# Slots are filled from the bottom of the template up. _warden_fill replaces
+# the first match, and the excerpt lands below the source type slot, so a
+# placeholder name inside the excerpt is never mistaken for a slot.
 _warden_build_prompt() {
 	local source_type="$1"
 	local excerpt="$2"
 	local template="$_WARDEN_EVAL_PROMPT"
-	template="${template/SOURCE_TYPE_PLACEHOLDER/$source_type}"
-	template="${template/EXCERPT_PLACEHOLDER/$excerpt}"
+	template=$(_warden_fill "$template" EXCERPT_PLACEHOLDER "$excerpt")
+	template=$(_warden_fill "$template" SOURCE_TYPE_PLACEHOLDER "$source_type")
 	printf '%s' "$template"
 }
 
