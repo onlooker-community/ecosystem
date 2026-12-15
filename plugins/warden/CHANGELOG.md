@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.11](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.10...warden-v0.8.11) (2026-12-15)
+
+
+### Bug Fixes
+
+* **warden:** judge the content warden read, & and all :jigsaw: ([#688](https://github.com/onlooker-community/ecosystem/issues/688)) ([c4b45db](https://github.com/onlooker-community/ecosystem/commit/c4b45dbe025498de8ac177ba8b998030d19eedd3))
+
 ## [0.8.10](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.9...warden-v0.8.10) (2026-12-15)
 
 
