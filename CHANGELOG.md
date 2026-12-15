@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.7](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.6...ecosystem-v0.91.7) (2026-12-15)
+
+
+### Performance Improvements
+
+* emit session.start without making SessionStart wait for it :hourglass_flowing_sand: ([#694](https://github.com/onlooker-community/ecosystem/issues/694)) ([9742eaf](https://github.com/onlooker-community/ecosystem/commit/9742eaf031f2f90945e1835713257990387d4c9a))
+
 ## [0.91.6](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.5...ecosystem-v0.91.6) (2026-12-15)
 
 
