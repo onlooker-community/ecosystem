@@ -15,10 +15,6 @@
       "drop_skip_marker": true,
       "never_index_paths": []
     },
-    "session_archive": {
-      "enabled": false,
-      "_note": "When true, the full transcript at SessionEnd is copied alongside the chunks so retrieval can link to the source. When false, only chunk bodies are retained."
-    },
     "embedder": {
       "backend": "ollama",
       "_note": "Backend selector. `ollama` (default) talks to a local Ollama daemon. `none` skips embedding entirely; retrieval no-ops without vectors. `fastembed` and `remote` are reserved for a future landing.",

@@ -186,8 +186,6 @@ REPO_ROOT=$(onlooker_project_repo_root "$CWD")
 # ----------------------------------------------------------------------------
 
 CLASSIFIER_MODEL=$(librarian_config_get '.librarian.classifier.model')
-CLASSIFIER_TEMP=$(librarian_config_get '.librarian.classifier.temperature')
-CLASSIFIER_MAX=$(librarian_config_get '.librarian.classifier.max_output_tokens')
 MIN_CONFIDENCE=$(librarian_config_get '.librarian.classifier.min_classifier_confidence')
 [[ -z "$MIN_CONFIDENCE" || "$MIN_CONFIDENCE" == "null" ]] && MIN_CONFIDENCE="0.6"
 TOMBSTONE_TTL=$(librarian_config_get '.librarian.tombstones.ttl_days')
@@ -236,8 +234,7 @@ for ((i = 0; i < KEPT_COUNT; i++)); do
 	[[ -z "$ARTIFACT" || "$ARTIFACT" == "null" ]] && continue
 
 	RESPONSE=$(librarian_classifier_call \
-		"$ARTIFACT" "$CLASSIFIER_MODEL" "$CLASSIFIER_TEMP" "$CLASSIFIER_MAX" \
-		"$MEMORY_INDEX")
+		"$ARTIFACT" "$CLASSIFIER_MODEL" "$MEMORY_INDEX")
 
 	# An EMPTY response means the call did not happen: no CLI on PATH, a
 	# timeout, or unparseable output. That is not the model judging this

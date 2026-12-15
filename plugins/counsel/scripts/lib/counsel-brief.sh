@@ -194,7 +194,7 @@ counsel_generate_brief() {
 	local onlooker_dir="${ONLOOKER_DIR:-${HOME}/.onlooker}"
 
 	# Resolve config values.
-	local interval_days lookback_days model timeout_s max_tokens temperature chars_max min_events
+	local interval_days lookback_days model timeout_s chars_max min_events
 	interval_days=$(counsel_config_int '.counsel.synthesis_interval_days' 7)
 	lookback_days=$(counsel_config_get '.counsel.lookback_days')
 	[[ -z "$lookback_days" || "$lookback_days" == "null" ]] && lookback_days="30"
@@ -202,10 +202,6 @@ counsel_generate_brief() {
 	[[ -z "$model" || "$model" == "null" ]] && model="claude-haiku-4-5-20251001"
 	timeout_s=$(counsel_config_get '.counsel.evaluator.timeout')
 	[[ -z "$timeout_s" || "$timeout_s" == "null" ]] && timeout_s="90"
-	max_tokens=$(counsel_config_get '.counsel.evaluator.max_tokens')
-	[[ -z "$max_tokens" || "$max_tokens" == "null" ]] && max_tokens="4096"
-	temperature=$(counsel_config_get '.counsel.evaluator.temperature')
-	[[ -z "$temperature" || "$temperature" == "null" ]] && temperature="0.4"
 	chars_max=$(counsel_config_get '.counsel.capture.events_chars_max')
 	[[ -z "$chars_max" || "$chars_max" == "null" ]] && chars_max="60000"
 	min_events=$(counsel_config_int '.counsel.capture.min_events' 10)
@@ -254,7 +250,7 @@ counsel_generate_brief() {
 
 	# Run synthesis.
 	local brief_json
-	brief_json=$(counsel_synthesize "$synthesis_input" "$model" "$timeout_s" "$max_tokens" "$temperature") || {
+	brief_json=$(counsel_synthesize "$synthesis_input" "$model" "$timeout_s") || {
 		printf 'counsel_generate_brief: synthesis failed for session %s\n' "$session_id" >&2
 		return 1
 	}

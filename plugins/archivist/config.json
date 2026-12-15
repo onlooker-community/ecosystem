@@ -4,7 +4,6 @@
   "archivist": {
     "extraction": {
       "model": "claude-haiku-4-5-20251001",
-      "max_output_tokens": 1500,
       "transcript_tail_chars": 60000
     },
     "injection": {

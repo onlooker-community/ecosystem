@@ -4,9 +4,7 @@
     "lookback_days": 30,
     "evaluator": {
       "model": "claude-haiku-4-5-20251001",
-      "timeout": 90,
-      "max_tokens": 4096,
-      "temperature": 0.4
+      "timeout": 90
     },
     "capture": {
       "min_events": 10,

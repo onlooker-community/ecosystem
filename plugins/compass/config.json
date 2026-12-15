@@ -5,14 +5,12 @@
     "evaluator": {
       "model": "claude-haiku-4-5-20251001",
       "n": 5,
-      "temperature": 0.3,
-      "max_output_tokens": 128,
       "sample_timeout_seconds": 8,
       "min_valid_samples": 3
     },
     "confidence_threshold": 0.65,
     "stddev_threshold": 0.2,
-    "threshold_calibration_note": "Noise floor at N=5 temp=0.3 is ~0.62–0.65 for unambiguous tasks. Threshold at 0.65 catches borderline-unambiguous cases (acceptable cost: one clarifying prompt) and prevents ambiguous writes in the 0.60–0.64 range from proceeding silently. Run 'compass calibrate' to measure your project-specific baseline.",
+    "threshold_calibration_note": "Noise floor at N=5 is ~0.62–0.65 for unambiguous tasks. Threshold at 0.65 catches borderline-unambiguous cases (acceptable cost: one clarifying prompt) and prevents ambiguous writes in the 0.60–0.64 range from proceeding silently. Run 'compass calibrate' to measure your project-specific baseline.",
     "cooldown": {
       "strategy": "path_and_identity",
       "seconds": 120,
@@ -32,7 +30,6 @@
     "max_checks_per_turn": 3,
     "min_context_chars": 80,
     "context_chars_max": 2000,
-    "include_file_contents": false,
     "skip_globs": ["**/*.lock", "**/*.sum", "**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**"],
     "error_policy": "closed",
     "circuit_breaker": {
@@ -60,13 +57,6 @@
         "<</SYS>>"
       ],
       "strip_null_bytes": true
-    },
-    "data_egress": {
-      "include_file_contents": false,
-      "note": "When false, only the tool name, file path, operation type, prior assistant turn excerpt, and the first context_chars_max characters of what is being written (a Write's content, an Edit's old and new text, or a Bash command) are sent. The rest of the file is never sent. The user's latest message is sent only when transcript.user_turn_chars_max is above 0. Set context_chars_max: 0 and prior_turn_chars_max: 0 for near-zero egress."
-    },
-    "intervention": {
-      "recheck_limit": 1
     }
   }
 }

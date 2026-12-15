@@ -51,9 +51,7 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
     "lookback_days": 30,
     "evaluator": {
       "model": "claude-haiku-4-5-20251001",
-      "timeout": 90,
-      "max_tokens": 4096,
-      "temperature": 0.4
+      "timeout": 90
     },
     "capture": {
       "min_events": 10,
@@ -72,8 +70,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `lookback_days` | `30` | How far back in the event log to read when synthesizing a brief. |
 | `evaluator.model` | `claude-haiku-4-5-20251001` | Model used for the synthesis pass. Haiku is fast and cheap; upgrade for higher-stakes repos. |
 | `evaluator.timeout` | `90` | Per-call wall-clock timeout (seconds) passed to the `timeout` command around `claude -p`. |
-| `evaluator.max_tokens` | `4096` | Token ceiling for the synthesis response. |
-| `evaluator.temperature` | `0.4` | Sampling temperature for the synthesis pass. |
 | `capture.min_events` | `10` | Minimum number of events in the lookback window required to generate a brief. Below this, the hook skips silently. |
 | `capture.events_chars_max` | `60000` | Hard ceiling on the characters of summarized event text fed into the synthesis prompt. |
 | `output.brief_max_chars` | `3000` | Hard ceiling on the brief characters injected as session context. |

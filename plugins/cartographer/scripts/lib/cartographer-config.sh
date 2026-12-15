@@ -104,18 +104,6 @@ cartographer_config_exclude_paths() {
 	cartographer_config_get_json '.cartographer.exclude_paths // ["node_modules",".git","vendor",".venv","dist",".next",".nuxt","build","__pycache__"]'
 }
 
-cartographer_config_max_output_tokens_extraction() {
-	local v
-	v=$(cartographer_config_get '.cartographer.extraction.max_output_tokens')
-	printf '%s' "${v:-2048}"
-}
-
-cartographer_config_max_output_tokens_synthesis() {
-	local v
-	v=$(cartographer_config_get '.cartographer.synthesis.max_output_tokens')
-	printf '%s' "${v:-2048}"
-}
-
 # ── undocumented_entity phase ──────────────────────────────────────────────────
 # Disk → doc detection. Unlike the other phases these are read inside the
 # analysis sub-shell rather than by the orchestrator; see run-audit.sh and

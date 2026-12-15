@@ -305,7 +305,7 @@ setup() {
 		source '${REPO_ROOT}/scripts/lib/hook-health.sh'
 		source '${REPO_ROOT}/plugins/librarian/scripts/lib/librarian-classifier.sh'
 		hook_health_register 'librarian-session-end'
-		RESPONSE=\$(librarian_classifier_call '{\"summary\":\"s\",\"detail\":\"d\"}' '' 0.2 256)
+		RESPONSE=\$(librarian_classifier_call '{\"summary\":\"s\",\"detail\":\"d\"}' '')
 		exit 0
 	"
 	[ "$status" -eq 0 ] || return 1

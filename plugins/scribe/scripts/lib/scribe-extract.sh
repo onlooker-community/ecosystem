@@ -12,7 +12,7 @@
 #   scribe_count_turns <transcript_path>
 #     Echoes the number of user turns found in the transcript (integer).
 #
-#   scribe_extract_intent <transcript_path> <model> <timeout> <max_tokens> <temperature>
+#   scribe_extract_intent <transcript_path> <model> <timeout> [transcript_chars_max]
 #     Echoes a JSON object on success, empty string on failure.
 #     JSON shape:
 #       {
@@ -80,9 +80,7 @@ scribe_extract_intent() {
 	local transcript_path="${1:-}"
 	local model="${2:-claude-haiku-4-5-20251001}"
 	local timeout_s="${3:-60}"
-	local max_tokens="${4:-2048}"
-	local temperature="${5:-0.3}"
-	local transcript_chars_max="${6:-40000}"
+	local transcript_chars_max="${4:-40000}"
 
 	[[ -f "$transcript_path" ]] || return 1
 
@@ -147,8 +145,8 @@ scribe_extract_intent() {
 	# extraction scribe ever attempted failed in ~0.14s, and because the CLI's
 	# stderr went to /dev/null the reason was never recorded anywhere — scribe
 	# wrote 13,201 capture files and produced not one distilled artifact. See
-	# ecosystem-449.54. The CLI exposes no output-token cap, so $max_tokens is
-	# accepted for signature stability and deliberately not forwarded.
+	# ecosystem-449.54. The CLI has no output-token cap or temperature option
+	# either, so scribe ships no config for them (ONL-350).
 	#
 	# The prompt has to be the whole input (ONL-255): no CLAUDE.md, MEMORY.md,
 	# MCP servers or inherited thinking budget.

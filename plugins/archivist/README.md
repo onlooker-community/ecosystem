@@ -33,7 +33,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
   "archivist": {
     "extraction": {
       "model": "claude-haiku-4-5-20251001",
-      "max_output_tokens": 1500,
       "transcript_tail_chars": 60000
     },
     "injection": {
@@ -52,7 +51,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | Key | Default | Description |
 |-----|---------|-------------|
 | `extraction.model` | `claude-haiku-4-5-20251001` | Model used for transcript extraction. Haiku is fast and cheap; the extraction prompt is structured and does not require deep reasoning. |
-| `extraction.max_output_tokens` | `1500` | Token ceiling for the extraction response. |
 | `extraction.transcript_tail_chars` | `60000` | How many characters of the transcript tail to feed into extraction. Larger values capture more context at higher cost. |
 | `injection.max_items` | `8` | Maximum number of artifacts to inject at `SessionStart`. |
 | `injection.max_chars` | `2400` | Hard ceiling on total injected context characters. |

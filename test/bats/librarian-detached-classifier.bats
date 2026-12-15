@@ -613,7 +613,7 @@ STUB
 
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-classifier.sh"
-	librarian_classifier_call '{"kind":"decision","summary":"s"}' "" 0.2 256 >/dev/null
+	librarian_classifier_call '{"kind":"decision","summary":"s"}' "" >/dev/null
 	[ -f "$args_log" ] || return 1
 
 	# An empty --setting-sources loads neither the user's nor the project's

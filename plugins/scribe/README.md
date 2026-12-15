@@ -33,9 +33,7 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
   "scribe": {
     "evaluator": {
       "model": "claude-haiku-4-5-20251001",
-      "timeout": 60,
-      "max_tokens": 2048,
-      "temperature": 0.3
+      "timeout": 60
     },
     "capture": {
       "min_turns": 3,
@@ -54,8 +52,6 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 |-----|---------|-------------|
 | `evaluator.model` | `claude-haiku-4-5-20251001` | Model used for the intent-extraction pass. Haiku is fast and cheap; the extraction prompt is structured and does not require deep reasoning. |
 | `evaluator.timeout` | `60` | Wall-clock timeout in seconds passed to the `timeout` command around the `claude -p` call. |
-| `evaluator.max_tokens` | `2048` | Token ceiling for the extraction response. |
-| `evaluator.temperature` | `0.3` | Sampling temperature for the extraction pass. |
 | `capture.min_turns` | `3` | Minimum number of user turns in the transcript before a session is distilled. Shorter sessions are skipped silently. |
 | `capture.prompt_max_chars` | `1000` | Maximum number of characters of the first prompt stored as the problem-statement seed. |
 | `capture.transcript_chars_max` | `40000` | Maximum number of characters of the rendered transcript fed into extraction. Larger values capture more context at higher cost. |

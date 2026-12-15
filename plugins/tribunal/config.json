@@ -28,16 +28,13 @@
       "dissent_threshold": 0.25
     },
     "actor": {
-      "model": "claude-sonnet-4-6",
-      "max_output_tokens": 4096
+      "model": "claude-sonnet-4-6"
     },
     "judges": {
-      "model": "claude-opus-4-7",
-      "max_output_tokens": 2048
+      "model": "claude-opus-4-7"
     },
     "meta_judge": {
-      "model": "claude-opus-4-7",
-      "max_output_tokens": 1024
+      "model": "claude-opus-4-7"
     },
     "rubric": {
       "default_id": "default",
