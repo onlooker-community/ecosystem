@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.4](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.3...ecosystem-v0.91.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **warden:** escalate through the session's claude, not a raw API key :key: ([#686](https://github.com/onlooker-community/ecosystem/issues/686)) ([a26e97a](https://github.com/onlooker-community/ecosystem/commit/a26e97a936d0969ba8c4b6bf178a13a6876edc3f))
+
 ## [0.91.3](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.2...ecosystem-v0.91.3) (2026-12-14)
 
 

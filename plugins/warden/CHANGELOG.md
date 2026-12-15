@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.10](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.9...warden-v0.8.10) (2026-12-15)
+
+
+### Bug Fixes
+
+* **warden:** escalate through the session's claude, not a raw API key :key: ([#686](https://github.com/onlooker-community/ecosystem/issues/686)) ([a26e97a](https://github.com/onlooker-community/ecosystem/commit/a26e97a936d0969ba8c4b6bf178a13a6876edc3f))
+
 ## [0.8.9](https://github.com/onlooker-community/ecosystem/compare/warden-v0.8.8...warden-v0.8.9) (2026-12-09)
 
 
