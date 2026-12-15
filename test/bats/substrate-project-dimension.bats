@@ -62,6 +62,8 @@ _tool_input() {
 		'{cwd: $cwd, session_id: "substrate-sess", hook_event_name: "SessionStart",
 		  source: "startup"}')
 	_run_hook "session-start-tracker.sh" "$input"
+	# session.start is emitted detached (ONL-363).
+	await_events "session.start" 1 20 || return 1
 
 	local line
 	line=$(grep '"event_type":"session.start"' "$ONLOOKER_EVENTS_LOG" | tail -n 1)

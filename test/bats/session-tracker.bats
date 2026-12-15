@@ -19,6 +19,8 @@ setup() {
   run bash -c "cat '${fixture}' | '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
   [ "$status" -eq 0 ]
 
+  # session.start is built and emitted detached (ONL-363).
+  await_events "session.start" 1 20
   [ -f "$history_file" ]
   jq -e '.event_type == "session.start"
     and .session_id == "session-start-001"
@@ -36,10 +38,71 @@ setup() {
 
   run bash -c "cat '${fixture}' | '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
   [ "$status" -eq 0 ]
+  # No await: for compact the hook decides before anything is detached, so
+  # there is no late emit for this absence check to race (ONL-363).
   [ ! -f "$history_file" ]
 
   local tracker="${ONLOOKER_SESSION_TRACKERS_DIR}/session-start-002"
   jq -e '.start_source == "compact"' "$tracker" >/dev/null
+}
+
+# session.start is built and emitted detached, so SessionStart doesn't wait on
+# node or git for an event nothing reads before the hook exits (ONL-363).
+_slow_stub() {
+  local name="$1" dir="${BATS_TEST_TMPDIR}/slow-${1}"
+  mkdir -p "$dir"
+  printf '#!/usr/bin/env bash\ntouch %q\nsleep 5\nexec %q "$@"\n' \
+    "${BATS_TEST_TMPDIR}/${name}-called" "$(command -v "$name")" >"${dir}/${name}"
+  chmod +x "${dir}/${name}"
+  printf '%s' "$dir"
+}
+
+_start_input() {
+  jq -cn --arg sid "$1" --arg cwd "${2:-$REPO_ROOT}" \
+    '{session_id: $sid, cwd: $cwd, hook_event_name: "SessionStart", source: "startup"}'
+}
+
+@test "a slow node does not hold up session-start-tracker" {
+  local stub start
+  stub=$(_slow_stub node)
+  start=$(date +%s)
+  run bash -c "printf '%s' '$(_start_input slow-node-001)' | PATH='${stub}:${PATH}' '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(($(date +%s) - start))" -lt 4 ] || return 1
+  await_events "session.start" 1 20 || return 1
+  [ -f "${BATS_TEST_TMPDIR}/node-called" ] || return 1
+  grep '"event_type":"session.start"' "$ONLOOKER_EVENTS_LOG" \
+    | jq -e --arg cwd "$REPO_ROOT" 'select(.session_id == "slow-node-001") | .payload.working_directory == $cwd' >/dev/null
+}
+
+@test "a slow git does not hold up session-start-tracker" {
+  # Its own repo on a named branch: CI checks a PR out at a detached HEAD,
+  # where there is no branch to record.
+  local repo="${BATS_TEST_TMPDIR}/repo" commit stub start
+  git init -q -b fixture-branch "$repo"
+  git -C "$repo" -c user.email=t@example.com -c user.name=Test commit -q --allow-empty -m init
+  commit=$(git -C "$repo" rev-parse --short HEAD)
+  stub=$(_slow_stub git)
+  start=$(date +%s)
+  run bash -c "printf '%s' '$(_start_input slow-git-001 "$repo")' | PATH='${stub}:${PATH}' '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(($(date +%s) - start))" -lt 4 ] || return 1
+  await_events "session.start" 1 30 || return 1
+  [ -f "${BATS_TEST_TMPDIR}/git-called" ] || return 1
+  grep '"event_type":"session.start"' "$ONLOOKER_EVENTS_LOG" \
+    | jq -e --arg c "$commit" 'select(.session_id == "slow-git-001") | .payload
+      | .git_branch == "fixture-branch" and .git_commit == $c' >/dev/null
+}
+
+@test "the detached emit leaves exactly one final hook-health record for the run" {
+  run bash -c "printf '%s' '$(_start_input one-record-001)' | '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ] || return 1
+  await_events "session.start" 1 20 || return 1
+  sleep 1
+  local n
+  n=$(jq -c 'select(.hook == "session-start-tracker" and .session_id == "one-record-001" and .status != "started")' \
+    "$ONLOOKER_HOOK_HEALTH_LOG" | wc -l | tr -d ' ')
+  [ "$n" -eq 1 ]
 }
 
 @test "session-end-tracker emits session.end with duration and turn count" {
@@ -417,6 +480,7 @@ teardown() {
 
   run bash -c "printf '%s' '$input' | CLAUDE_PID='$FAKE_CLAUDE_PID' CLAUDE_CODE_SESSION_ATTENDED=0 '${REPO_ROOT}/scripts/hooks/session-start-tracker.sh' 2>/dev/null"
   [ "$status" -eq 0 ] || return 1
+  await_events "session.start" 1 20 || return 1
 
   jq -e '.event_type == "session.start"
     and .payload.source == "resume"
