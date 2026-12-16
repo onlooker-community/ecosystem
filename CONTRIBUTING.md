@@ -25,7 +25,7 @@ Tests use an isolated temp home, so nothing writes to your real `~/.onlooker/`. 
 ## Conventions
 
 - Hooks are bash scripts. They can shell out to `node`, but there are no Python or Node hook entry points.
-- Emit events only through `scripts/lib/onlooker-event.mjs`. Event types follow `<plugin>.<noun>.<verb>` (for example `tribunal.gate.blocked`) and must be registered in [`@onlooker-community/schema`](https://github.com/onlooker-community/schema) before a plugin emits them.
+- Emit events only through `scripts/lib/onlooker-event.mjs`. Event types follow `<plugin>.<noun>.<verb>` (for example `tribunal.gate.blocked`) and must be registered in [`@onlooker-community/schema`](https://github.com/onlooker-community/onlooker/tree/main/packages/schema) before a plugin emits them. It lives at `packages/schema` in the onlooker monorepo.
 - Store runtime files under `${ONLOOKER_DIR:-$HOME/.onlooker}/<plugin>/<project-key>/`. Never hardcode `~/.onlooker`.
 - Shared helpers in `scripts/lib/` are vendored into each plugin. Edit the canonical copy, then run `scripts/sync-shared-libs.sh`.
 - Use American English in code, comments, docs, and commit messages.
