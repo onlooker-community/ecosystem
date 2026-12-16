@@ -55,23 +55,27 @@ customs_destructive_parse() {
 	return 0
 }
 
-# _customs_dx_walk <text> <start> <closer> <strdepth>
+# _customs_dx_walk <text> <start> <closer> <strdepth> [H]
 # Reads <text> from <start> until an unquoted <closer> (`)` or a backtick; empty
 # reads to the end), appending each command it finishes to CUSTOMS_DX_CMDS.
 # Leaves _CUSTOMS_DX_POS just past the closer, or at the end of the text when
 # the closer never comes. <strdepth> is 1 inside a -c, eval or heredoc string,
-# where strings are no longer opened.
+# where strings are no longer opened. With H, <text> is the body of a heredoc
+# whose delimiter is unquoted: only its `$( … )` and backticks are commands.
+#
+# The quote state q is empty, ' or " as written, $ inside $'…', or H.
 #
 # The helpers below it read and change this function's locals through bash's
 # dynamic scope, so they only make sense called from here.
 _customs_dx_walk() {
-	local text=$1 i=$2 closer=$3 strdepth=$4
-	local n=${#text} c next rest seg q='' w='' inword=0
+	local text=$1 i=$2 closer=$3 strdepth=$4 q=${5-}
+	local n=${#text} c next rest seg w='' inword=0 wquoted=0
 	# Pending redirection target, heredoc delimiter and here-string word.
 	local redir=0 hd=0 hd_strip=0 hs=0
-	# Script text fed to the current command, and the heredoc body to skip:
-	# from the newline at hd_at to just before hd_to.
-	local hd_body='' hd_at=-1 hd_to=-1
+	# Script text fed to the current command, the bodies of its heredocs with
+	# an unquoted delimiter, and the heredoc body to skip: from the newline at
+	# hd_at to just before hd_to.
+	local hd_body='' hd_subst='' hd_at=-1 hd_to=-1
 	local -a words=()
 
 	while ((i < n)); do
@@ -80,11 +84,12 @@ _customs_dx_walk() {
 			# append per byte copies the word each time, and a quoted commit
 			# message is one long word.
 			rest=${text:i}
-			if [[ $q == "'" ]]; then
-				seg=${rest%%\'*}
-			else
-				seg=${rest%%[\"\\\$\`]*}
-			fi
+			case $q in
+			"'") seg=${rest%%\'*} ;;
+			'$') seg=${rest%%[\'\\]*} ;;
+			H) seg=${rest%%[\\\$\`]*} ;;
+			*) seg=${rest%%[\"\\\$\`]*} ;;
+			esac
 			if [[ -n $seg ]]; then
 				w+=$seg
 				i=$((i + ${#seg}))
@@ -95,15 +100,31 @@ _customs_dx_walk() {
 		next=${text:i+1:1}
 		if [[ $q == "'" ]]; then
 			if [[ $c == "'" ]]; then q=''; else w+=$c; fi
-		elif [[ $q == '"' ]]; then
+		elif [[ $q == '$' ]]; then
+			# $'…': a backslash escapes the next character, so \' does not
+			# close it. Other escapes are kept as written, not decoded.
+			if [[ $c == "'" ]]; then
+				q=''
+			elif [[ $c == \\ ]]; then
+				if [[ $next == "'" || $next == \\ ]]; then w+=$next; else w+="\\$next"; fi
+				i=$((i + 1))
+			else
+				w+=$c
+			fi
+		elif [[ $q == '"' || $q == H ]]; then
+			# A heredoc body is read like double-quoted text, except that a
+			# " is an ordinary character there.
 			case $c in
-			'"') q='' ;;
+			'"')
+				if [[ $q == H ]]; then w+=$c; else q=''; fi
+				;;
 			\\)
-				case $next in
-				'$' | '`' | '"' | \\) w+=$next ;;
-				$'\n') ;;
-				*) w+="\\$next" ;;
-				esac
+				if [[ $next == '$' || $next == '`' || $next == \\ ]] ||
+					[[ $next == '"' && $q == '"' ]]; then
+					w+=$next
+				elif [[ $next != $'\n' ]]; then
+					w+="\\$next"
+				fi
 				i=$((i + 1))
 				;;
 			'$')
@@ -131,6 +152,7 @@ _customs_dx_walk() {
 			"'" | '"')
 				q=$c
 				inword=1
+				wquoted=1
 				;;
 			\\)
 				# A backslash-newline joins two lines; any other escape is the
@@ -138,6 +160,7 @@ _customs_dx_walk() {
 				[[ $next == $'\n' ]] || {
 					w+=$next
 					inword=1
+					wquoted=1
 				}
 				i=$((i + 1))
 				;;
@@ -153,6 +176,11 @@ _customs_dx_walk() {
 			'$')
 				if [[ $next == '(' ]]; then
 					_customs_dx_nest "$i" $((i + 2)) ')'
+				elif [[ $next == "'" ]]; then
+					q='$'
+					inword=1
+					wquoted=1
+					i=$((i + 1))
 				else
 					w+=$c
 					inword=1
@@ -209,7 +237,12 @@ _customs_dx_walk() {
 		fi
 		i=$((i + 1))
 	done
-	# Out of text: an unterminated quote leaves the rest in w as one word.
+	# Out of text: an unterminated quote leaves the rest in w as one word. A
+	# heredoc body's text is not a command, only what it substituted.
+	if [[ $q == H ]]; then
+		w=''
+		inword=0
+	fi
 	_customs_dx_finish
 	_CUSTOMS_DX_POS=$n
 }
@@ -272,7 +305,7 @@ _customs_dx_word() {
 		redir=0
 	elif ((hd)); then
 		hd=0
-		_customs_dx_heredoc "$w"
+		_customs_dx_heredoc "$w" "$wquoted"
 	elif ((hs)); then
 		hs=0
 		hd_body+=$w$'\n'
@@ -281,29 +314,50 @@ _customs_dx_word() {
 	fi
 	w=''
 	inword=0
+	wquoted=0
 }
 
-# _customs_dx_heredoc <delimiter>
+# _customs_dx_heredoc <delimiter> <quoted>
 # Finds the heredoc's body, which starts after the line's next unquoted newline,
 # or after an earlier heredoc's body on the same line. Keeps it in hd_body and
-# marks it to be skipped when the walk reaches that newline.
+# marks it to be skipped when the walk reaches that newline. When no part of
+# the delimiter was quoted, bash runs the body's substitutions, so the body
+# also goes to hd_subst.
 _customs_dx_heredoc() {
-	local p dq='' sq=0 cc line rest body=''
+	local p dq='' sq=0 ansi=0 cc line rest body=''
 	if ((hd_to >= 0)); then
 		p=$hd_to
 	else
+		# The same quote rules as the walk, so a quote in $'…' or in a
+		# comment can't hide the newline.
 		p=$i
 		while ((p < n)); do
 			cc=${text:p:1}
 			if ((sq)); then
-				[[ $cc == "'" ]] && sq=0
+				if ((ansi)) && [[ $cc == \\ ]]; then
+					p=$((p + 1))
+				elif [[ $cc == "'" ]]; then
+					sq=0
+					ansi=0
+				fi
 			elif [[ $cc == \\ ]]; then
 				p=$((p + 1))
 			elif [[ $cc == '"' ]]; then
 				if [[ -n $dq ]]; then dq=''; else dq=1; fi
-			elif [[ -z $dq && $cc == "'" ]]; then
+			elif [[ -n $dq ]]; then
+				:
+			elif [[ $cc == "'" ]]; then
 				sq=1
-			elif [[ -z $dq && $cc == $'\n' ]]; then
+			elif [[ $cc == '$' && ${text:p+1:1} == "'" ]]; then
+				sq=1
+				ansi=1
+				p=$((p + 1))
+			elif [[ $cc == '#' && ${text:p-1:1} == [[:space:]\;\|\&\(\)] ]]; then
+				rest=${text:p}
+				rest=${rest%%$'\n'*}
+				p=$((p + ${#rest}))
+				continue
+			elif [[ $cc == $'\n' ]]; then
 				break
 			fi
 			p=$((p + 1))
@@ -324,6 +378,7 @@ _customs_dx_heredoc() {
 	((p > n)) && p=$n
 	hd_to=$p
 	hd_body+=$body
+	(($2)) || hd_subst+=$body
 }
 
 # _customs_dx_base <word>
@@ -396,8 +451,16 @@ _customs_dx_emit() {
 		esac
 	done
 
+	# A heredoc fed to a shell is read below as a script, which covers its
+	# substitutions. Any other heredoc with an unquoted delimiter still runs
+	# them before the command does.
+	name=''
+	((k < m)) && _customs_dx_base "${words[k]}"
+	if [[ -n $hd_subst ]] && ! [[ $strdepth == 0 && $name =~ ^(bash|sh|zsh)$ ]]; then
+		_customs_dx_walk "$hd_subst" 0 '' "$strdepth" H
+	fi
+
 	if ((k < m)); then
-		_customs_dx_base "${words[k]}"
 		if ((strdepth == 0)); then
 			case $name in
 			bash | sh | zsh)
@@ -437,6 +500,7 @@ _customs_dx_emit() {
 
 	words=()
 	hd_body=''
+	hd_subst=''
 	redir=0
 	hd=0
 	hs=0

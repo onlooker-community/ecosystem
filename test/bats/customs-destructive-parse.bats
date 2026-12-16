@@ -139,6 +139,38 @@ _only_word() {
 	[ "$output" = $'git push -f\nbash\ntee log\nls' ]
 }
 
+@test "an unquoted heredoc delimiter still runs the body's substitutions" {
+	run _cmds $'cat <<EOF > f\n$(rm -rf /)\nEOF'
+	[ "$output" = $'rm -rf /\ncat' ] || return 1
+	run _cmds $'cat <<EOF\n"`git push -f`" \\$(not this)\nEOF\nls'
+	[ "$output" = $'git push -f\ncat\nls' ]
+}
+
+@test "a quoted heredoc delimiter keeps the body as text" {
+	run _cmds $'cat <<\'EOF\'\n$(rm -rf /)\nEOF'
+	[ "$output" = cat ] || return 1
+	run _cmds $'cat <<"EOF"\n$(rm -rf /)\nEOF'
+	[ "$output" = cat ] || return 1
+	run _cmds $'cat <<\\EOF\n$(rm -rf /)\nEOF'
+	[ "$output" = cat ] || return 1
+	run _cmds $'cat <<E\'O\'F\n`rm -rf /`\nEOF'
+	[ "$output" = cat ]
+}
+
+@test "an escaped quote inside \$'…' does not end it" {
+	run _cmds "echo \$'it\\'s'; rm -rf x"
+	[ "$output" = $'echo it\'s\nrm -rf x' ] || return 1
+	run _cmds "echo \$'a\\\\'; rm -rf x"
+	[ "${lines[1]}" = "rm -rf x" ]
+}
+
+@test "a heredoc line with \$'…' or a comment still finds its body" {
+	run _cmds $'cat <<EOF $\'it\\\'s\'\nrm -rf /\nEOF\nls'
+	[ "$output" = $'cat it\'s\nls' ] || return 1
+	run _cmds $'cat <<EOF # don\'t\nrm -rf /\nEOF\nls'
+	[ "$output" = $'cat\nls' ]
+}
+
 @test "an unterminated quote makes the rest of the text one word" {
 	run _cmds "rm -rf 'build"
 	[ "$status" -eq 0 ] || return 1
