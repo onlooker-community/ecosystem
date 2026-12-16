@@ -505,3 +505,110 @@ _customs_dx_emit() {
 	hd=0
 	hs=0
 }
+
+# --- rm -rf ------------------------------------------------------------------
+#
+# These two judge the words after `rm`, already parsed, so a target that held
+# `$X` or `~` arrives literally. Both are pure string math: no realpath, no cd,
+# no subprocess. Symlinks are not resolved, by design (spec: "`rm -rf`").
+#
+# Exposes:
+#   customs_destructive_normalize <base_dir> <path>
+#       prints the lexical absolute path
+#   customs_destructive_rm <from_dir> <project_dir> <word>...
+#       1 when the words are not an `rm -rf`; otherwise 0, printing
+#       `<reason>\t<prompt text>` for the first target that asks, else nothing
+
+# Sets _CUSTOMS_DX_NORM instead of printing, so callers need no subshell.
+_customs_dx_norm() {
+	local full=$2 part
+	[[ $2 == /* ]] || full="$1/$2"
+	local -a stack=()
+	local n=0 IFS=/ restore=0
+	[[ $- == *f* ]] || restore=1
+	set -f
+	for part in $full; do
+		case $part in
+		'' | .) ;;
+		..) ((n > 0)) && { n=$((n - 1)); unset "stack[$n]"; } ;;
+		*) stack[n]=$part; n=$((n + 1)) ;;
+		esac
+	done
+	((restore)) && set +f
+	_CUSTOMS_DX_NORM="/${stack[*]-}"
+}
+
+customs_destructive_normalize() {
+	_customs_dx_norm "${1-}" "${2-}"
+	printf '%s\n' "$_CUSTOMS_DX_NORM"
+}
+
+customs_destructive_rm() {
+	local from=${1-} project=${2-}
+	shift 2
+	local recursive=0 force=0 endopts=0 w
+	local -a targets=()
+	for w in "$@"; do
+		if ((!endopts)) && [[ $w == -?* ]]; then
+			case $w in
+			--) endopts=1 ;;
+			--recursive) recursive=1 ;;
+			--force) force=1 ;;
+			--*) ;;
+			*)
+				[[ $w == *[rR]* ]] && recursive=1
+				[[ $w == *f* ]] && force=1
+				;;
+			esac
+		else
+			targets+=("$w")
+		fi
+	done
+	((recursive && force)) || return 1
+
+	_customs_dx_norm / "$project"
+	project=$_CUSTOMS_DX_NORM
+	local home=''
+	if [[ -n ${HOME-} ]]; then
+		_customs_dx_norm / "$HOME"
+		home=$_CUSTOMS_DX_NORM
+	fi
+
+	local t p reason what
+	for t in "${targets[@]+"${targets[@]}"}"; do
+		reason='' what=''
+		if [[ $t == *'$'* || $t == *'`'* || $t == '~'* ]]; then
+			reason=unexpanded
+			what="can't tell what it deletes ($t)"
+		elif [[ $t != /* && -z $from ]]; then
+			reason=unknown_target
+			what="runs from a directory customs can't determine ($t)"
+		else
+			_customs_dx_norm "$from" "$t"
+			p=$_CUSTOMS_DX_NORM
+			if [[ $p == / || $p == "$home" ]]; then
+				reason=home_or_root
+				what="would delete your home folder or the filesystem root ($p)"
+			elif [[ $p != "$project" && $p != "$project"/* ]]; then
+				reason=outside_project
+				what="reaches outside the project folder ($p)"
+			elif [[ $p == "$project" ]]; then
+				reason=project_root
+				what="would delete the project folder itself"
+			elif [[ $from == "$project" || $from == "$project"/ ]] &&
+				[[ $t == '*' || $t == '.*' || $t == './*' ]]; then
+				reason=project_root
+				what="would delete everything in the project folder"
+			elif [[ $p == */.git || $p == */.git/* ]]; then
+				reason=git_dir
+				what="would delete the repository's .git directory ($p)"
+			fi
+		fi
+		if [[ -n $reason ]]; then
+			# shellcheck disable=SC2016
+			printf '%s\tcustoms: `rm -rf` %s\n' "$reason" "$what"
+			return 0
+		fi
+	done
+	return 0
+}
