@@ -154,3 +154,18 @@ _passes() {
 	[ -z "$output" ]
 	[ "$(_event_count)" -eq 0 ]
 }
+
+# HEAD is not a branch to switch to: checking it out leaves the branch where
+# it was. It must not resolve to origin/HEAD through git's remote lookup.
+@test "checking out HEAD leaves a later reset judged on the current branch" {
+	_unpushed_main
+	git -C "$R" switch -q main
+	_asks 'git checkout HEAD && git reset --hard origin/main' reset_hard unpushed_commits
+	_asks 'git switch @ && git reset --hard origin/main' reset_hard unpushed_commits
+}
+
+@test "checking out HEAD leaves a later push judged on the current branch" {
+	_unpushed_main
+	git -C "$R" switch -q main
+	_asks 'git checkout HEAD && git push -f origin HEAD' force_push default_branch
+}

@@ -870,7 +870,8 @@ customs_destructive_reset() {
 # Both follow the shell they run in (CUSTOMS_DX_SCOPES): a `cd` or checkout
 # inside ( ), $( ), backticks, <( ) or a script handed to a shell applies to
 # the rest of that scope and is undone when it ends. One inside `{ }` or eval
-# carries on, as it does in bash.
+# carries on, as it does in bash. So does one in a pipeline element or before
+# `&`, although bash runs those in a shell of their own: a known gap.
 #
 # git is read only for a command already known to be destructive, so a line
 # of `git status` and `git log` starts no git process here.
@@ -1008,7 +1009,7 @@ _CUSTOMS_DX_UNREADABLE_REF_RE='[]$`*?[]|@\{|^-'
 # Reads what a `git checkout` or `git switch` does to the branch. Sets
 # _CUSTOMS_DX_CO_KIND to
 #   none     it restores files or changes nothing (`checkout -- f`,
-#            `checkout <commit> -- f`, `checkout <tree> f`)
+#            `checkout <commit> -- f`, `checkout <tree> f`, `checkout HEAD`)
 #   switch   it switches to the branch _CUSTOMS_DX_CO_NAME
 #   new      it makes _CUSTOMS_DX_CO_NAME at _CUSTOMS_DX_CO_START (empty: HEAD)
 #   unknown  anything else: -, --detach, --orphan, an option customs doesn't
@@ -1053,6 +1054,9 @@ _customs_dx_checkout() {
 			kind=none
 		elif ((dashdash || ${#pos[@]} != 1)); then
 			kind=unknown
+		elif [[ ${pos[0]} == HEAD || ${pos[0]} == @ ]]; then
+			# Checking out HEAD stays where it is.
+			kind=none
 		else
 			kind=switch
 			_CUSTOMS_DX_CO_NAME=${pos[0]}
@@ -1117,7 +1121,9 @@ _customs_dx_br_resolve() {
 			tip=refs/heads/$ref
 		elif refs=$(git -C "$repo" for-each-ref --format='%(refname)' refs/remotes 2>/dev/null); then
 			while IFS= read -r line; do
-				[[ $line == refs/remotes/*/"$ref" && ${line#refs/remotes/} != */*/"$ref" ]] || continue
+				# A remote's HEAD is its default-branch pointer, not a branch.
+				[[ $line == refs/remotes/*/"$ref" && ${line#refs/remotes/} != */*/"$ref" &&
+					$line != refs/remotes/*/HEAD ]] || continue
 				if [[ -n $tip ]]; then
 					tip=''
 					break
@@ -1146,7 +1152,9 @@ _customs_dx_record_checkout() {
 	switch) v=$_CUSTOMS_DX_CO_NAME$CUSTOMS_DX_SEP"b:$_CUSTOMS_DX_CO_NAME" ;;
 	new)
 		start=$_CUSTOMS_DX_CO_START
-		_customs_dx_br_find "$g"
+		_CUSTOMS_DX_BRV=''
+		# From a directory customs can't tell, the entry is ? whatever it was.
+		[[ -n $g ]] && _customs_dx_br_find "$g"
 		if [[ -z $start || $start == HEAD || $start == @ ]]; then
 			# HEAD here is wherever an earlier checkout left it.
 			if [[ -z $_CUSTOMS_DX_BRV ]]; then
@@ -1295,10 +1303,13 @@ customs_destructive_check() {
 			CUSTOMS_DX_ACTION=$action
 			CUSTOMS_DX_REASON=${out%%$'\t'*}
 			CUSTOMS_DX_TEXT=${out#*$'\t'}
+			_customs_dx_br_resolve '' ''
 			return 0
 		fi
 	done
 
+	# A checkout on this line must not reach a later direct call to the rules.
+	_customs_dx_br_resolve '' ''
 	[[ -n $first ]] || return 2
 	CUSTOMS_DX_ACTION=$first
 	return 1

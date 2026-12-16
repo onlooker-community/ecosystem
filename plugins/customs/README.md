@@ -135,6 +135,7 @@ The two gates have separate keys: `mode` governs the secret gate and `destructiv
 - **Symlinks.** Paths are compared as text and symlinks are not resolved, so a link inside the project that points outside it is not caught.
 - **`xargs rm -rf` and `find … -exec rm -rf`.** Their targets come from a pipe or from `{}`, so they cannot be judged. `echo ~ | xargs rm -rf` gets through.
 - **Other wrappers.** Customs sees through `sudo`, `command`, `builtin`, `exec`, `nohup`, `time` and `env`, and no others. `nice rm -rf ~` and `timeout 5 rm -rf ~` are not seen.
+- **A `cd` in a pipeline or a background job.** The shell runs each element of a pipeline, and a command ended by `&`, in a shell of its own, so a `cd` there doesn't reach later commands. Customs still follows it, so it can shift where a later target is judged from. `cd src | true; rm -rf ../x` is judged as `src/../x`, inside the project, while the shell deletes `../x`.
 - **Other destructive commands (not in v1).** `git clean -f`, `git branch -D`, `git checkout -- .`, `git restore .`, `git push --delete`, `find -delete`, and `rm` without both recursive and force. Migrations and other commands against a production database are planned next, through a config list of production hosts or environments.
 
 ## Activation
