@@ -864,16 +864,23 @@ _customs_dx_cd() {
 }
 
 # The project folder: $CLAUDE_PROJECT_DIR, else the top of the work tree <cwd>
-# is in, else <cwd>. The top is found by climbing from <cwd> with
-# --show-cdup, not read with --show-toplevel, so it keeps <cwd>'s spelling:
-# git prints the physical path, and where a parent is a symlink (macOS's
-# /var) every target would compare as outside the project.
+# is in, else <cwd>. git prints the top as a physical path, so where a parent
+# is a symlink (macOS's /var) every target spelled from <cwd> would compare as
+# outside the project. Climbing from <cwd> by --show-cdup keeps <cwd>'s
+# spelling, but git counts that climb from the physical cwd: from a symlink
+# into a nested directory it overshoots the repository. So the climbed path is
+# used only when it is the same directory as the top; otherwise the physical
+# top, which can only make a target ask.
 _customs_dx_project() {
-	local cwd=$1 cdup
+	local cwd=$1 out top cdup=''
 	if [[ -n ${CLAUDE_PROJECT_DIR-} ]]; then
 		_customs_dx_norm / "$CLAUDE_PROJECT_DIR"
-	elif [[ $cwd == /* ]] && cdup=$(git -C "$cwd" rev-parse --show-cdup 2>/dev/null); then
+	elif [[ $cwd == /* ]] && out=$(git -C "$cwd" rev-parse --show-toplevel --show-cdup 2>/dev/null) &&
+		[[ -n $out ]]; then
+		top=${out%%$'\n'*}
+		[[ $out == *$'\n'* ]] && cdup=${out#*$'\n'}
 		_customs_dx_norm "$cwd" "${cdup:-.}"
+		[[ $_CUSTOMS_DX_NORM -ef $top ]] || _customs_dx_norm / "$top"
 	else
 		_customs_dx_norm / "$cwd"
 	fi

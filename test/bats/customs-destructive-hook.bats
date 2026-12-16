@@ -265,6 +265,32 @@ _passes() {
 	_passes 'rm -rf sub/build' rm_rf
 }
 
+# git prints --show-cdup from the physical cwd. Applied to a cwd reached
+# through an in-repo symlink, it climbed above the repository and widened the
+# project to its parent's parent.
+@test "a cwd reached through an in-repo symlink never widens the project" {
+	mkdir -p "$R/a/b/c" "$BATS_TEST_TMPDIR/MARKER_7f3a/sibling"
+	ln -s a/b/c "$R/link"
+	local cwd="$R/link"
+	run "$HOOK" <<<"$(_bash "rm -rf $R" "$cwd")"
+	[ "$(_decision)" = ask ] || { echo "repo root passed: $output"; return 1; }
+	[[ "$(_last '.payload.reason')" =~ ^\"(project_root|outside_project)\"$ ]] || return 1
+	run "$HOOK" <<<"$(_bash "rm -rf $BATS_TEST_TMPDIR/MARKER_7f3a/sibling" "$cwd")"
+	[ "$(_decision)" = ask ] || { echo "sibling passed: $output"; return 1; }
+	[ "$(_last '.payload.reason')" = '"outside_project"' ]
+}
+
+@test "a cwd in a plain subdirectory takes the repository as the project" {
+	mkdir -p "$R/sub"
+	run "$HOOK" <<<"$(_bash 'rm -rf build' "$R/sub")"
+	[ "$status" -eq 0 ]
+	[ -z "$output" ] || return 1
+	[ "$(_last '.event_type')" = '"customs.destructive.passed"' ]
+	run "$HOOK" <<<"$(_bash 'rm -rf ../..' "$R/sub")"
+	[ "$(_decision)" = ask ]
+	[ "$(_last '.payload.reason')" = '"outside_project"' ]
+}
+
 # How many times the PATH stub recorded <tool>.
 _calls() {
 	[ -f "$BATS_TEST_TMPDIR/calls" ] || { echo 0; return 0; }
