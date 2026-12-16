@@ -627,3 +627,156 @@ customs_destructive_rm() {
 	done
 	return 0
 }
+
+# --- git push --force and git reset --hard -----------------------------------
+#
+# These judge the words after `push` or `reset`, already parsed, in the
+# repository at <repo_dir>. The caller handles git's global options (-C, -c)
+# and only calls them inside a work tree; an empty <repo_dir> means the gate
+# couldn't tell which repository, so a forced push or hard reset asks. A git
+# read that fails asks too (spec: "Failure handling").
+#
+# Exposes:
+#   customs_destructive_push <repo_dir> <word>...
+#       1 when the push is not forced; otherwise 0, printing
+#       `<reason>\t<prompt text>` for the first refspec that asks, else nothing
+#   customs_destructive_reset <repo_dir> <word>...
+#       1 without --hard; otherwise 0, printing `<reason>\t<prompt text>` or
+#       nothing
+
+# _customs_dx_push_target <refspec>
+# Sets _CUSTOMS_DX_TARGET to the branch a refspec writes, or empty when it
+# can't be told: `:` (matching branches), a wildcard, or HEAD on a detached
+# HEAD. Reads the caller's `current`.
+_customs_dx_push_target() {
+	local dst=${1#+}
+	[[ $dst == *:* ]] && dst=${dst#*:}
+	[[ $dst == HEAD ]] && dst=$current
+	dst=${dst#refs/heads/}
+	[[ $dst == *'*'* ]] && dst=''
+	_CUSTOMS_DX_TARGET=$dst
+}
+
+customs_destructive_push() {
+	local repo=${1-}
+	shift
+	local forced=0 unknown=0 endopts=0 skip='' w remote='' optrepo=''
+	local -a refspecs=()
+	for w in "$@"; do
+		if [[ -n $skip ]]; then
+			[[ $skip == repo ]] && optrepo=$w
+			skip=''
+			continue
+		fi
+		if ((!endopts)) && [[ $w == -?* ]]; then
+			case $w in
+			--) endopts=1 ;;
+			--force | --force-with-lease | --force-with-lease=* | --force-if-includes) forced=1 ;;
+			--all | --branches | --mirror) unknown=1 ;;
+			--repo) skip=repo ;;
+			--repo=*) optrepo=${w#--repo=} ;;
+			-o | --push-option | --receive-pack | --exec) skip=1 ;;
+			--*) ;;
+			*)
+				# Short options bundle (-uf); -o takes the next word when last.
+				[[ $w == *f* ]] && forced=1
+				[[ $w == *o ]] && skip=1
+				;;
+			esac
+		elif [[ -z $remote ]]; then
+			remote=$w
+		else
+			refspecs+=("$w")
+			[[ $w == +* ]] && forced=1
+		fi
+	done
+	((forced)) || return 1
+	[[ -n $remote ]] || remote=$optrepo
+
+	local reason='' what='' t
+	if ((unknown)) || [[ -z $repo ]]; then
+		reason=unknown_target
+	else
+		local current upstream='' default=''
+		current=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null) || current=''
+		if [[ -z $remote || ${#refspecs[@]} -eq 0 ]]; then
+			upstream=$(git -C "$repo" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || upstream=''
+		fi
+		[[ -n $remote ]] || remote=${upstream%%/*}
+		[[ -n $remote ]] || remote=origin
+		default=$(git -C "$repo" symbolic-ref -q --short "refs/remotes/$remote/HEAD" 2>/dev/null) || default=''
+		default=${default#"$remote"/}
+
+		if ((${#refspecs[@]} == 0)); then
+			if [[ -n $upstream ]]; then
+				refspecs=("${upstream#*/}")
+			else
+				refspecs=("$current")
+			fi
+		fi
+		for t in "${refspecs[@]}"; do
+			_customs_dx_push_target "$t"
+			t=$_CUSTOMS_DX_TARGET
+			if [[ -n $t && $t == "$default" ]]; then
+				reason=default_branch
+				what="rewrites \`$t\`, the repo's default branch"
+			elif [[ -z $default && ($t == main || $t == master || $t == release/*) ]]; then
+				reason=protected_branch
+				what="rewrites \`$t\`, and customs can't read the repo's default branch"
+			elif [[ -z $t ]]; then
+				reason=unknown_target
+			fi
+			[[ -n $reason ]] && break
+		done
+	fi
+	if [[ -n $reason ]]; then
+		[[ -n $what ]] || what="rewrites a branch customs can't determine"
+		# shellcheck disable=SC2016
+		printf '%s\tcustoms: `git push --force` %s\n' "$reason" "$what"
+	fi
+	return 0
+}
+
+customs_destructive_reset() {
+	local repo=${1-}
+	shift
+	local hard=0 endopts=0 w target=''
+	for w in "$@"; do
+		if ((!endopts)) && [[ $w == -?* ]]; then
+			case $w in
+			--) endopts=1 ;;
+			--hard) hard=1 ;;
+			esac
+		elif [[ -z $target ]]; then
+			target=$w
+		fi
+	done
+	((hard)) || return 1
+	target=${target:-HEAD}
+
+	local reason='' what='' sha='' dirty ahead
+	if [[ -z $repo ]]; then
+		reason=unknown_target
+	else
+		sha=$(git -C "$repo" rev-parse -q --verify "$target^{commit}" 2>/dev/null) || sha=''
+		if ! dirty=$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null); then
+			reason=unknown_target
+		elif [[ -n $dirty ]]; then
+			reason=dirty_tree
+			what="discards uncommitted changes to tracked files"
+		elif [[ -z $sha ]]; then
+			reason=unknown_target
+		elif ! ahead=$(git -C "$repo" rev-list -n1 HEAD --not "$sha" --remotes 2>/dev/null); then
+			reason=unknown_target
+		elif [[ -n $ahead ]]; then
+			reason=unpushed_commits
+			what="drops commits that aren't on any remote (moving to $target)"
+		fi
+	fi
+	if [[ -n $reason ]]; then
+		[[ -n $what ]] || what="moves to a commit customs can't resolve ($target)"
+		# shellcheck disable=SC2016
+		printf '%s\tcustoms: `git reset --hard` %s\n' "$reason" "$what"
+	fi
+	return 0
+}
