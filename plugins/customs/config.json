@@ -4,6 +4,10 @@
   "customs": {
     "mode": "ask",
     "pairs": {},
-    "record_only_kinds": ["bearer_token"]
+    "record_only_kinds": ["bearer_token"],
+    "destructive": {
+      "enabled": true,
+      "mode": "ask"
+    }
   }
 }
