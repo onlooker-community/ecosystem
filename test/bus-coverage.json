@@ -24,6 +24,8 @@
     "curator.scan.complete",
     "curator.scan.started",
     "customs.check.failed",
+    "customs.destructive.flagged",
+    "customs.destructive.passed",
     "customs.egress.allowed",
     "customs.egress.flagged",
     "governor.budget.exceeded",

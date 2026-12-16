@@ -53,3 +53,22 @@ _validate_latest_event() {
 	[ "$status" -ne 0 ]
 	[ ! -s "$ONLOOKER_EVENTS_LOG" ]
 }
+
+@test "customs.destructive.flagged validates" {
+	run customs_emit_event "customs.destructive.flagged" \
+		'{"action":"force_push","reason":"default_branch","decision":"deny"}'
+	[ "$status" -eq 0 ]
+	_validate_latest_event
+}
+
+@test "customs.destructive.passed validates" {
+	run customs_emit_event "customs.destructive.passed" '{"action":"reset_hard"}'
+	[ "$status" -eq 0 ]
+	_validate_latest_event
+}
+
+@test "customs.check.failed validates with stage destructive" {
+	run customs_emit_event "customs.check.failed" '{"tool":"Bash","stage":"destructive"}'
+	[ "$status" -eq 0 ]
+	_validate_latest_event
+}

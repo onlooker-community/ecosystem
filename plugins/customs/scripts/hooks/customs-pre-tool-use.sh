@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Customs PreToolUse hook - the outbound secret gate for Bash and WebFetch.
+# Customs PreToolUse hook - the outbound secret gate for Bash and WebFetch, and
+# the destructive-action gate for Bash.
 #
-# One question per call: is a secret-shaped literal in this call headed to a
+# Two questions per call. Is a secret-shaped literal in this call headed to a
 # host that is not where that kind of secret goes? Design and reasoning:
-# docs/superpowers/specs/2026-10-25-customs-outbound-gate-design.md.
+# docs/superpowers/specs/2026-10-25-customs-outbound-gate-design.md. And does a
+# Bash call run an `rm -rf`, `git push --force` or `git reset --hard` that
+# could lose work? docs/superpowers/specs/2026-12-15-customs-destructive-gate-design.md.
+# When both ask, the call gets one decision: deny wins, and both reasons show.
 #
 # Hook contract (Claude Code PreToolUse protocol):
 #   - Always exits 0.
@@ -39,8 +43,19 @@ source "${PLUGIN_ROOT}/scripts/lib/customs-destination.sh"
 source "${PLUGIN_ROOT}/scripts/lib/customs-allowlist.sh"
 # shellcheck source=../lib/onlooker-secret-patterns.sh
 source "${PLUGIN_ROOT}/scripts/lib/onlooker-secret-patterns.sh"
+# Tolerated absent, so a broken install fails open with stage "destructive"
+# instead of taking the secret check down with it.
+if [[ -f "${PLUGIN_ROOT}/scripts/lib/customs-destructive.sh" ]]; then
+	# shellcheck source=../lib/customs-destructive.sh
+	source "${PLUGIN_ROOT}/scripts/lib/customs-destructive.sh"
+fi
 
 TOOL_NAME=""
+# The destructive gate's decision and prompt line, when it asked. Every exit
+# below that would otherwise write nothing writes this instead.
+DX_DECISION=""
+DX_TEXT=""
+CONFIG_LOADED=0
 
 _customs_record_failure() {
 	local stage="$1" payload=""
@@ -53,9 +68,27 @@ _customs_record_failure() {
 	return 0
 }
 
+# $1 is the decision, $2 the reason.
+_customs_respond() {
+	jq -cn --arg d "$1" --arg r "$2" \
+		'{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $d, permissionDecisionReason: $r}}'
+}
+
+# Every path on which the secret check passes ends here.
+_customs_pass() {
+	[[ -n "$DX_DECISION" ]] && _customs_respond "$DX_DECISION" "$DX_TEXT"
+	hook_health_exit 0
+}
+
 _customs_fail_open() {
 	_customs_record_failure "$1"
-	hook_health_exit 0
+	_customs_pass
+}
+
+_customs_config_load() {
+	((CONFIG_LOADED)) && return 0
+	customs_config_load "$CWD"
+	CONFIG_LOADED=1
 }
 
 INPUT=$(cat)
@@ -74,16 +107,51 @@ case "$TOOL_NAME" in
 esac
 [[ -z "$TEXT" ]] && hook_health_exit 0
 
+# The destructive gate. Most Bash calls mention neither rm nor git and leave
+# at the prefilter, before config, jq or git. A missing library can't
+# prefilter, so it goes on to record the failure.
+if [[ "$TOOL_NAME" == "Bash" ]] &&
+	{ ! declare -F customs_destructive_maybe >/dev/null || customs_destructive_maybe "$TEXT"; }; then
+	_customs_config_load
+	if [[ "$(customs_config_get '.customs.destructive.enabled')" != "false" ]]; then
+		DX_MODE=$(customs_config_get '.customs.destructive.mode')
+		if [[ "$DX_MODE" != "ask" && "$DX_MODE" != "deny" ]]; then
+			_customs_record_failure "config"
+			DX_MODE="ask"
+		fi
+		DX_STATUS=3
+		if declare -F customs_destructive_check >/dev/null; then
+			customs_destructive_check "$TEXT" "$CWD"
+			DX_STATUS=$?
+		fi
+		case "$DX_STATUS" in
+			0)
+				customs_emit_event "customs.destructive.flagged" \
+					"$(jq -cn --arg a "$CUSTOMS_DX_ACTION" --arg r "$CUSTOMS_DX_REASON" --arg d "$DX_MODE" \
+						'{action: $a, reason: $r, decision: $d}')" || true
+				DX_DECISION="$DX_MODE"
+				DX_TEXT="$CUSTOMS_DX_TEXT"
+				;;
+			1)
+				customs_emit_event "customs.destructive.passed" \
+					"$(jq -cn --arg a "$CUSTOMS_DX_ACTION" '{action: $a}')" || true
+				;;
+			2) ;;
+			*) _customs_record_failure "destructive" ;;
+		esac
+	fi
+fi
+
 # The common path. A Bash call that runs no network tool ends here, before
 # python3 starts: customs guards egress, not storage.
 if [[ "$TOOL_NAME" == "Bash" ]] && ! customs_has_network_tool "$TEXT"; then
-	hook_health_exit 0
+	_customs_pass
 fi
 
 DETECTED=$(onlooker_detect_secrets "$(jq -cn --arg s "$TEXT" '[$s]')" 2>/dev/null)
 KINDS=$(printf '%s' "$DETECTED" | jq -c '.[0].kinds | arrays' 2>/dev/null)
 [[ -z "$KINDS" ]] && _customs_fail_open "detect"
-[[ "$KINDS" == "[]" ]] && hook_health_exit 0
+[[ "$KINDS" == "[]" ]] && _customs_pass
 
 HOST_LINES=$(customs_destination_hosts "$TOOL_NAME" "$TEXT")
 HOST_STATUS=$?
@@ -100,7 +168,7 @@ HOSTS=$(printf '%s' "$HOSTS_ALL" | jq -c '.[:16]')
 DECIDE_HOSTS="$HOSTS_ALL"
 [[ "$HOST_STATUS" -eq 2 ]] && DECIDE_HOSTS='[]'
 
-customs_config_load "$CWD"
+_customs_config_load
 MODE=$(customs_config_get '.customs.mode')
 if [[ "$MODE" != "ask" && "$MODE" != "deny" ]]; then
 	# Spec, "Config": anything else asks, and says the config was wrong.
@@ -122,19 +190,25 @@ case "$DECISION" in
 	allow)
 		customs_emit_event "customs.egress.allowed" \
 			"$(_customs_payload '{tool: $t, kinds: $k, hosts: $h}')" || true
-		hook_health_exit 0
+		_customs_pass
 		;;
 	record)
 		customs_emit_event "customs.egress.flagged" \
 			"$(_customs_payload '{tool: $t, kinds: $k, hosts: $h, decision: $d}' none)" || true
-		hook_health_exit 0
+		_customs_pass
 		;;
 	flag)
 		customs_emit_event "customs.egress.flagged" \
 			"$(_customs_payload '{tool: $t, kinds: $k, hosts: $h, decision: $d}' "$MODE")" || true
 		REASON=$(customs_reason "$KINDS" "$DECIDE_HOSTS")
-		jq -cn --arg d "$MODE" --arg r "$REASON" \
-			'{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $d, permissionDecisionReason: $r}}'
+		# One decision for both checks. The egress event above keeps the
+		# secret check's own mode.
+		FINAL="$MODE"
+		if [[ -n "$DX_DECISION" ]]; then
+			[[ "$DX_DECISION" == "deny" ]] && FINAL="deny"
+			REASON="${DX_TEXT}"$'\n'"${REASON}"
+		fi
+		_customs_respond "$FINAL" "$REASON"
 		hook_health_exit 0
 		;;
 	*)

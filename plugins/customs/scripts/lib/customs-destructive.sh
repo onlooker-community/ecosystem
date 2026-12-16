@@ -24,10 +24,16 @@
 #   customs_destructive_maybe <text>   exit 0 when rm or git appears as a word
 #   customs_destructive_parse <text>   fills CUSTOMS_DX_CMDS, one element per
 #                                      simple command in execution order, its
-#                                      words joined by CUSTOMS_DX_SEP; always 0
+#                                      words joined by CUSTOMS_DX_SEP, and
+#                                      CUSTOMS_DX_DEPTHS beside it: 1 for a
+#                                      command read from inside a string; always 0
+#   customs_destructive_check <text> <cwd>
+#                                      the gate's verdict on a whole line; see
+#                                      its header at the end of this file
 
 CUSTOMS_DX_SEP=$'\x1f'
 CUSTOMS_DX_CMDS=()
+CUSTOMS_DX_DEPTHS=()
 
 # rm or git, bounded by the ends of the text, whitespace, a separator, a
 # subshell or backtick, a quote, a backslash (`\rm`) or a slash (`/bin/rm`).
@@ -51,6 +57,7 @@ customs_destructive_parse() {
 	# when the function returns.
 	local LC_ALL=C
 	CUSTOMS_DX_CMDS=()
+	CUSTOMS_DX_DEPTHS=()
 	_customs_dx_walk "${1-}" 0 '' 0
 	return 0
 }
@@ -496,6 +503,7 @@ _customs_dx_emit() {
 			j=$((j + 1))
 		done
 		CUSTOMS_DX_CMDS+=("$s")
+		CUSTOMS_DX_DEPTHS+=("$strdepth")
 	fi
 
 	words=()
@@ -779,4 +787,248 @@ customs_destructive_reset() {
 		printf '%s\tcustoms: `git reset --hard` %s\n' "$reason" "$what"
 	fi
 	return 0
+}
+
+# --- The whole line ----------------------------------------------------------
+#
+# customs_destructive_check <text> <cwd>
+#   Parses the line and judges each command in the order it runs. Sets
+#   CUSTOMS_DX_ACTION (rm_rf, force_push, reset_hard), CUSTOMS_DX_REASON and
+#   CUSTOMS_DX_TEXT, the prompt line. Returns
+#     0  a command asks; the variables describe the first one
+#     1  the line held a destructive command and none asked; CUSTOMS_DX_ACTION
+#        is the first one's
+#     2  the line held no destructive command
+#     3  internal error
+#
+# Each command is judged from a directory that starts at <cwd> and follows
+# the line's literal `cd` and `pushd`. A target customs can't read (`$X`, a
+# backtick, `cd -`, `popd`) makes it unknown, and anything relative judged
+# after that asks. A `cd` inside a subshell is followed too, which can only
+# make a later command ask, never pass.
+#
+# git is read only for a command already known to be destructive, so a line
+# of `git status` and `git log` starts no git process here.
+
+_CUSTOMS_DX_RM_WORD_RE="(^|${_CUSTOMS_DX_BOUND})rm(${_CUSTOMS_DX_BOUND}|\$)"
+_CUSTOMS_DX_PUSH_WORD_RE="(^|${_CUSTOMS_DX_BOUND})push(${_CUSTOMS_DX_BOUND}|\$)"
+_CUSTOMS_DX_RESET_WORD_RE="(^|${_CUSTOMS_DX_BOUND})reset(${_CUSTOMS_DX_BOUND}|\$)"
+_CUSTOMS_DX_CD_OPT_RE='^-[LPe@]+$'
+
+# _customs_dx_split <joined>
+# Sets _CUSTOMS_DX_WORDS to one command's words, split on CUSTOMS_DX_SEP.
+_customs_dx_split() {
+	local rest=$1
+	_CUSTOMS_DX_WORDS=()
+	while [[ $rest == *"$CUSTOMS_DX_SEP"* ]]; do
+		_CUSTOMS_DX_WORDS+=("${rest%%"$CUSTOMS_DX_SEP"*}")
+		rest=${rest#*"$CUSTOMS_DX_SEP"}
+	done
+	_CUSTOMS_DX_WORDS+=("$rest")
+}
+
+# _customs_dx_resolve <base_dir> <target>
+# Sets _CUSTOMS_DX_DIR to where <target> leads from <base_dir>, or empty when
+# that can't be told. An empty <base_dir> is unknown.
+_customs_dx_resolve() {
+	local t=$2
+	_CUSTOMS_DX_DIR=''
+	[[ $t == *'$'* || $t == *'`'* ]] && return 0
+	# shellcheck disable=SC2088 # the words hold ~ literally
+	if [[ $t == '~' || $t == '~/'* ]]; then
+		[[ -n ${HOME-} ]] || return 0
+		t=$HOME${t#'~'}
+	elif [[ $t == '~'* ]]; then
+		return 0
+	fi
+	[[ $t == /* || -n $1 ]] || return 0
+	_customs_dx_norm "${1:-/}" "$t"
+	_CUSTOMS_DX_DIR=$_CUSTOMS_DX_NORM
+}
+
+# _customs_dx_cd <base_dir> <word>...
+# Sets _CUSTOMS_DX_DIR to where a `cd` or `pushd` with these arguments leads.
+_customs_dx_cd() {
+	local base=$1
+	shift
+	while (($#)) && [[ $1 =~ $_CUSTOMS_DX_CD_OPT_RE ]]; do shift; done
+	[[ ${1-} == -- ]] && shift
+	if (($# == 0)); then
+		# A bare cd or pushd goes home.
+		_customs_dx_resolve "$base" '~'
+	elif [[ $1 == -* || $1 == +* ]]; then
+		_CUSTOMS_DX_DIR=''
+	else
+		_customs_dx_resolve "$base" "$1"
+	fi
+}
+
+# The project folder: $CLAUDE_PROJECT_DIR, else the top of the work tree <cwd>
+# is in, else <cwd>. The top is found by climbing from <cwd> with
+# --show-cdup, not read with --show-toplevel, so it keeps <cwd>'s spelling:
+# git prints the physical path, and where a parent is a symlink (macOS's
+# /var) every target would compare as outside the project.
+_customs_dx_project() {
+	local cwd=$1 cdup
+	if [[ -n ${CLAUDE_PROJECT_DIR-} ]]; then
+		_customs_dx_norm / "$CLAUDE_PROJECT_DIR"
+	elif [[ $cwd == /* ]] && cdup=$(git -C "$cwd" rev-parse --show-cdup 2>/dev/null); then
+		_customs_dx_norm "$cwd" "${cdup:-.}"
+	else
+		_customs_dx_norm / "$cwd"
+	fi
+	_CUSTOMS_DX_PROJECT=$_CUSTOMS_DX_NORM
+}
+
+# _customs_dx_label <action>
+_customs_dx_label() {
+	case $1 in
+	rm_rf) _CUSTOMS_DX_LABEL='rm -rf' ;;
+	force_push) _CUSTOMS_DX_LABEL='git push --force' ;;
+	reset_hard) _CUSTOMS_DX_LABEL='git reset --hard' ;;
+	esac
+}
+
+# _customs_dx_nested <word>...
+# A `bash -c` or `eval` read from inside a string. The parser reads strings
+# one level deep, so this one's code was never split: when it mentions a
+# destructive command, ask. Sets _CUSTOMS_DX_NESTED to the action, or empty.
+_customs_dx_nested() {
+	local name=$1 s='' w flag=0
+	shift
+	_CUSTOMS_DX_NESTED=''
+	case $name in
+	bash | sh | zsh)
+		while (($#)); do
+			w=$1
+			shift
+			if [[ $w =~ $_CUSTOMS_DX_DASH_C_RE ]]; then
+				flag=1
+			elif [[ $w == -o || $w == +o ]]; then
+				(($#)) && shift
+			elif [[ $w != [-+]* ]]; then
+				((flag)) && s=$w
+				break
+			fi
+		done
+		;;
+	eval) s="$*" ;;
+	*) return 0 ;;
+	esac
+	customs_destructive_maybe "$s" || return 0
+	if [[ $s =~ $_CUSTOMS_DX_RM_WORD_RE ]]; then
+		_CUSTOMS_DX_NESTED=rm_rf
+	elif [[ $s =~ $_CUSTOMS_DX_PUSH_WORD_RE ]]; then
+		_CUSTOMS_DX_NESTED=force_push
+	elif [[ $s =~ $_CUSTOMS_DX_RESET_WORD_RE ]]; then
+		_CUSTOMS_DX_NESTED=reset_hard
+	fi
+	return 0
+}
+
+# The CUSTOMS_DX_* variables it sets are read by the hook.
+# shellcheck disable=SC2034
+customs_destructive_check() {
+	local text=${1-} cwd=${2-}
+	CUSTOMS_DX_ACTION='' CUSTOMS_DX_REASON='' CUSTOMS_DX_TEXT=''
+	customs_destructive_parse "$text" || return 3
+
+	local dir='' project_known=0 first='' out='' action fn i m w gdir gunknown
+	local k n=${#CUSTOMS_DX_CMDS[@]}
+	local -a words
+	if [[ $cwd == /* ]]; then
+		_customs_dx_norm / "$cwd"
+		dir=$_CUSTOMS_DX_NORM
+	fi
+
+	for ((k = 0; k < n; k++)); do
+		_customs_dx_split "${CUSTOMS_DX_CMDS[k]}"
+		words=("${_CUSTOMS_DX_WORDS[@]}")
+		m=${#words[@]}
+		action='' out=''
+		case ${words[0]} in
+		cd | pushd)
+			_customs_dx_cd "$dir" "${words[@]:1}"
+			dir=$_CUSTOMS_DX_DIR
+			continue
+			;;
+		popd)
+			dir=''
+			continue
+			;;
+		rm)
+			if ((!project_known)); then
+				_customs_dx_project "$cwd"
+				project_known=1
+			fi
+			out=$(customs_destructive_rm "$dir" "$_CUSTOMS_DX_PROJECT" "${words[@]:1}") || continue
+			action=rm_rf
+			;;
+		git)
+			# git's own options come before the subcommand. -C moves the
+			# repository; --git-dir and --work-tree name one customs doesn't
+			# follow, so the command is judged as if the directory were unknown.
+			gdir=$dir gunknown=0 i=1
+			while ((i < m)); do
+				w=${words[i]}
+				case $w in
+				-C)
+					_customs_dx_resolve "$gdir" "${words[i + 1]-}"
+					gdir=$_CUSTOMS_DX_DIR
+					i=$((i + 2))
+					;;
+				-c | --namespace | --config-env) i=$((i + 2)) ;;
+				--git-dir | --work-tree)
+					gunknown=1
+					i=$((i + 2))
+					;;
+				--git-dir=* | --work-tree=*)
+					gunknown=1
+					i=$((i + 1))
+					;;
+				-*) i=$((i + 1)) ;;
+				*) break ;;
+				esac
+			done
+			((gunknown)) && gdir=''
+			case ${words[i]-} in
+			push) fn=customs_destructive_push action=force_push ;;
+			reset) fn=customs_destructive_reset action=reset_hard ;;
+			*) continue ;;
+			esac
+			# With an empty repository the rules read no git and ask
+			# unknown_target for the destructive form, so they double as
+			# the test for whether this is one.
+			"$fn" '' "${words[@]:i+1}" >/dev/null || continue
+			if [[ -z $gdir ]]; then
+				out=$("$fn" '' "${words[@]:i+1}")
+			elif [[ $(git -C "$gdir" rev-parse --is-inside-work-tree 2>/dev/null) == true ]]; then
+				out=$("$fn" "$gdir" "${words[@]:i+1}")
+			fi
+			# Outside any work tree git fails on its own: a pass.
+			;;
+		bash | sh | zsh | eval)
+			((${CUSTOMS_DX_DEPTHS[k]-0})) || continue
+			_customs_dx_nested "${words[@]}"
+			action=$_CUSTOMS_DX_NESTED
+			[[ -n $action ]] || continue
+			_customs_dx_label "$action"
+			# shellcheck disable=SC2016
+			out="unknown_target"$'\t'"customs: \`$_CUSTOMS_DX_LABEL\` may run in shell code nested deeper than customs reads"
+			;;
+		*) continue ;;
+		esac
+
+		[[ -n $first ]] || first=$action
+		if [[ -n $out ]]; then
+			CUSTOMS_DX_ACTION=$action
+			CUSTOMS_DX_REASON=${out%%$'\t'*}
+			CUSTOMS_DX_TEXT=${out#*$'\t'}
+			return 0
+		fi
+	done
+
+	[[ -n $first ]] || return 2
+	CUSTOMS_DX_ACTION=$first
+	return 1
 }
