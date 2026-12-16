@@ -105,6 +105,23 @@ _reason() {
 	[ "$output" = project_root ]
 }
 
+@test "a glob that lists the whole project is project_root however it is written" {
+	run _reason "$P" "$P" -rf "$P/*"
+	[ "$output" = project_root ]
+	run _reason "$P/src" "$P" -rf '../*'
+	[ "$output" = project_root ]
+	run _reason "$P/." "$P" -rf '*'
+	[ "$output" = project_root ]
+}
+
+@test "a brace list that can reach elsewhere is unexpanded" {
+	run _reason "$P" "$P" -rf '{dist,../sibling}'
+	[ "$output" = unexpanded ]
+	run _reason "$P" "$P" -rf 'a{b'
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
 @test "a glob below the top level is not project_root" {
 	run _reason "$P/src" "$P" -rf '*'
 	[ "$status" -eq 0 ]

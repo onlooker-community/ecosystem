@@ -543,6 +543,19 @@ customs_destructive_normalize() {
 	printf '%s\n' "$_CUSTOMS_DX_NORM"
 }
 
+# Succeeds when <target> ends in a glob that matches every entry (`*`, `.*`),
+# setting _CUSTOMS_DX_PARENT to the directory it lists.
+_customs_dx_glob_parent() {
+	local tt=${1%/}
+	[[ ${tt##*/} == '*' || ${tt##*/} == '.*' ]] || return 1
+	if [[ $tt != */* ]]; then
+		_CUSTOMS_DX_PARENT=.
+	else
+		_CUSTOMS_DX_PARENT=${tt%/*}
+		[[ -n $_CUSTOMS_DX_PARENT ]] || _CUSTOMS_DX_PARENT=/
+	fi
+}
+
 customs_destructive_rm() {
 	local from=${1-} project=${2-}
 	shift 2
@@ -577,7 +590,8 @@ customs_destructive_rm() {
 	local t p reason what
 	for t in "${targets[@]+"${targets[@]}"}"; do
 		reason='' what=''
-		if [[ $t == *'$'* || $t == *'`'* || $t == '~'* ]]; then
+		if [[ $t == *'$'* || $t == *'`'* || $t == '~'* ||
+			($t == *'{'* && ($t == *,* || $t == *..*)) ]]; then
 			reason=unexpanded
 			what="can't tell what it deletes ($t)"
 		elif [[ $t != /* && -z $from ]]; then
@@ -595,8 +609,9 @@ customs_destructive_rm() {
 			elif [[ $p == "$project" ]]; then
 				reason=project_root
 				what="would delete the project folder itself"
-			elif [[ $from == "$project" || $from == "$project"/ ]] &&
-				[[ $t == '*' || $t == '.*' || $t == './*' ]]; then
+			elif _customs_dx_glob_parent "$t" &&
+				_customs_dx_norm "$from" "$_CUSTOMS_DX_PARENT" &&
+				[[ $_CUSTOMS_DX_NORM == "$project" ]]; then
 				reason=project_root
 				what="would delete everything in the project folder"
 			elif [[ $p == */.git || $p == */.git/* ]]; then
