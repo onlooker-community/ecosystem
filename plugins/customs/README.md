@@ -2,7 +2,7 @@
 
 Outbound secret gate and destructive-command gate.
 
-Customs fires on `PreToolUse` for `Bash` and `WebFetch`. It makes two checks. The destructive-command gate is described in [Destructive commands](#destructive-commands). The secret gate works like this: when a call carries a secret-shaped literal, it checks where the call is headed and asks (or denies) if that host is not where that kind of secret goes. A GitHub token to `api.github.com` passes; the same token to a paste site asks. It is the counterpart to warden, which guards what comes in: customs guards what goes out. Customs does nothing until you enable it.
+Customs fires on `PreToolUse` for `Bash` and `WebFetch`. It makes two checks. The destructive-command gate is described in [Destructive commands](#destructive-commands). The secret gate works like this: when a call carries a secret-shaped literal, it checks where the call is headed and asks (or denies) if that host is not where that kind of secret goes. A GitHub token to `api.github.com` passes; the same token to a paste site asks. It is the counterpart to warden, which guards what comes in: customs guards what goes out. Customs does nothing until you enable it. Once customs is enabled, both checks run; set `customs.destructive.enabled: false` to keep only the secret gate.
 
 Customs is a sibling plugin to [`ecosystem`](../../) and assumes the Onlooker observability substrate (`~/.onlooker/`) is present. The full design and reasoning live in the [design spec](../../docs/superpowers/specs/2026-10-25-customs-outbound-gate-design.md).
 
@@ -105,7 +105,8 @@ The line is split into separate commands on unquoted `;`, `&&`, `||`, `|`, `&` a
 
 - The string given to `bash -c`, `sh -c`, `zsh -c` and `eval` is read, one level deep, along with the contents of `$( )`, backticks and `( )`. A deeper nested string that still mentions `rm`, `push` or `reset` asks as `unknown_target`.
 - A heredoc body is text, so a commit message that mentions `rm -rf /` does not prompt. The `$( )` and backticks in an unquoted heredoc (`<<EOF`) are still read, since the shell runs them. A quoted delimiter (`<<'EOF'`) makes the body plain text. A heredoc fed to `bash`, `sh` or `zsh` is read as a script.
-- A literal `cd` or `pushd` changes the directory later commands are judged from. After `cd "$X"` the directory is unknown, so a relative `rm -rf` target and any git command after it ask as `unknown_target`.
+- A literal `cd` or `pushd` changes the directory later commands are judged from. After `cd "$X"` the directory is unknown, so a relative `rm -rf` target and any git command after it ask as `unknown_target`. A `cd` inside `( )`, `$( )`, backticks, `<( )` or a `bash -c` string stays there, as it does in the shell; one inside `{ }` or `eval` carries on.
+- A literal `git checkout <branch>` or `git switch <branch>` earlier in the line, in the same repository, sets the branch a later `git push --force` or `git reset --hard` is judged on, and `-b`, `-B`, `-c` and `-C` judge the new branch from its start point. A checkout customs can't follow (`git checkout "$B"`, `-`, `--detach`, a tag or commit) makes a later push or reset ask as `unknown_target`. `git checkout -- <paths>` restores files and changes nothing.
 - `git -C <dir>` sets the repository that one git command is judged in.
 - When customs cannot read the context it needs, it asks. When unsure, ask. If customs itself fails, it fails open and emits `customs.check.failed` with `stage: "destructive"`. `git push` or `git reset` outside any repository passes.
 
@@ -134,7 +135,6 @@ The two gates have separate keys: `mode` governs the secret gate and `destructiv
 - **Symlinks.** Paths are compared as text and symlinks are not resolved, so a link inside the project that points outside it is not caught.
 - **`xargs rm -rf` and `find … -exec rm -rf`.** Their targets come from a pipe or from `{}`, so they cannot be judged. `echo ~ | xargs rm -rf` gets through.
 - **Other wrappers.** Customs sees through `sudo`, `command`, `builtin`, `exec`, `nohup`, `time` and `env`, and no others. `nice rm -rf ~` and `timeout 5 rm -rf ~` are not seen.
-- **Spellings written to evade it.** Quote splitting such as `r''m` can slip past the prefilter.
 - **Other destructive commands (not in v1).** `git clean -f`, `git branch -D`, `git checkout -- .`, `git restore .`, `git push --delete`, `find -delete`, and `rm` without both recursive and force. Migrations and other commands against a production database are planned next, through a config list of production hosts or environments.
 
 ## Activation
@@ -197,7 +197,7 @@ User pairs add to the built-ins rather than replacing them. The built-in pairs l
 - **Package installs** (typosquat-shaped names, unpinned versions). Tracked as ONL-204.
 - **Hosts hidden in variables or built at runtime.** These are not caught as such, but they ask, since an unreadable host is never a pass.
 - **Clients outside the tool list.** `python`, `node`, `perl`, `ruby`, `socat`, `telnet`, `openssl s_client` and cloud CLIs such as `aws` or `gcloud` are not network tools to customs, so a secret they send passes unchecked.
-- **Command text crafted to evade it.** Customs assumes the command was not written to fool it. Quote concatenation (`api.github.com"".evil.test`), curl's `--connect-to` and `--resolve`, and `GH_HOST=` all send a call somewhere other than the host customs reads.
+- **Command text crafted to evade it.** Neither check assumes the command was written to fool it. Quote concatenation (`api.github.com"".evil.test`), curl's `--connect-to` and `--resolve`, and `GH_HOST=` all send a call somewhere other than the host customs reads. Quote splitting (`r''m`) and brace expansion (`{rm,-rf,/}`) slip past the destructive gate.
 
 ## Unattended runs
 
