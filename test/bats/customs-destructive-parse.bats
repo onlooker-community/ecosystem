@@ -237,3 +237,33 @@ _only_word() {
 	run ! customs_destructive_maybe "ls -la"
 	run ! customs_destructive_maybe "github"
 }
+
+@test "the prefilter finds rm next to a redirection or a brace" {
+	customs_destructive_maybe "rm>/dev/null -rf x"
+	customs_destructive_maybe "x<rm"
+	customs_destructive_maybe "{rm"
+	customs_destructive_maybe "{ rm -rf x; }"
+}
+
+@test "a redirection glued to rm is not part of the command word" {
+	run _cmds "rm>/dev/null -rf x"
+	[ "$output" = "rm -rf x" ]
+}
+
+# CUSTOMS_DX_SCOPES names the shell each command runs in: 0 is the line's own,
+# and each ( ), $( ), backtick, <( ) and -c or heredoc script opens a child,
+# written as its parent's path, a slash and a fresh number. A substitution
+# standing alone is itself a command, of the scope that holds it.
+@test "every command records the scope it runs in" {
+	customs_destructive_parse 'a; (b; $(c)); `d`; e'
+	[ "${#CUSTOMS_DX_SCOPES[@]}" -eq "${#CUSTOMS_DX_CMDS[@]}" ] || return 1
+	# a, b, c, $(c), d, `d`, e
+	[ "${CUSTOMS_DX_SCOPES[*]}" = "0 0/1 0/1/2 0/1 0/3 0 0" ]
+}
+
+@test "-c strings and heredocs fed to a shell open a scope; { } and eval do not" {
+	customs_destructive_parse "sh -c 'a' <(b); { c; }; eval d"
+	[ "${CUSTOMS_DX_SCOPES[*]}" = "0/1 0/2 0 0 0 0" ] || return 1
+	customs_destructive_parse $'bash <<EOF\na\nEOF'
+	[ "${CUSTOMS_DX_SCOPES[*]}" = "0/1 0" ]
+}

@@ -344,3 +344,15 @@ _reset_reason() {
 	[ "$status" -eq 0 ]
 	[[ $output == dirty_tree$'\t'"customs: \`git reset --hard\` "* ]]
 }
+
+# Each option in a short bundle is one character, and -o takes the next word
+# only when it ends the bundle; otherwise the rest of the bundle is its value.
+@test "a short option bundle is read one character at a time" {
+	_fixture_repo
+	run _push_reason "$R" -f -ofoo origin main
+	[ "$output" = default_branch ] || return 1
+	run _push_reason "$R" -oci.skip=false origin main
+	[ "$status" -eq 1 ] || return 1
+	run _push_reason "$R" -fo ci.skip origin main
+	[ "$output" = default_branch ]
+}

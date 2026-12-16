@@ -26,7 +26,9 @@
 #                                      simple command in execution order, its
 #                                      words joined by CUSTOMS_DX_SEP, and
 #                                      CUSTOMS_DX_DEPTHS beside it: 1 for a
-#                                      command read from inside a string; always 0
+#                                      command read from inside a string,
+#                                      and CUSTOMS_DX_SCOPES: the shell the
+#                                      command runs in; always 0
 #   customs_destructive_check <text> <cwd>
 #                                      the gate's verdict on a whole line; see
 #                                      its header at the end of this file
@@ -34,11 +36,18 @@
 CUSTOMS_DX_SEP=$'\x1f'
 CUSTOMS_DX_CMDS=()
 CUSTOMS_DX_DEPTHS=()
+# A scope is a path: 0 is the line's own shell, and each ( ), $( ), backtick,
+# <( ) and script handed to a shell (-c, a heredoc) is a child shell, written
+# as its parent's path, a slash and a number no other scope on the line has.
+# A `cd` or `git checkout` in a child never reaches its parent. `{ }` and
+# eval run in the shell they are in, so they open none.
+CUSTOMS_DX_SCOPES=()
 
 # rm or git, bounded by the ends of the text, whitespace, a separator, a
-# subshell or backtick, a quote, a backslash (`\rm`) or a slash (`/bin/rm`).
-# `grep -rf`, `form` and `digit` don't match.
-_CUSTOMS_DX_BOUND="[[:space:];|&()\`'\"\\/]"
+# subshell or backtick, a quote, a backslash (`\rm`), a slash (`/bin/rm`), a
+# redirection (`rm>/dev/null`) or a brace. `grep -rf`, `form` and `digit`
+# don't match.
+_CUSTOMS_DX_BOUND="[[:space:];|&()\`'\"\\/<>{}]"
 _CUSTOMS_DX_MAYBE_RE="(^|${_CUSTOMS_DX_BOUND})(rm|git)(${_CUSTOMS_DX_BOUND}|\$)"
 _CUSTOMS_DX_ASSIGN_RE='^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?='
 # A shell option word that holds -c, alone or bundled: -c, -lc, -ec.
@@ -58,6 +67,9 @@ customs_destructive_parse() {
 	local LC_ALL=C
 	CUSTOMS_DX_CMDS=()
 	CUSTOMS_DX_DEPTHS=()
+	CUSTOMS_DX_SCOPES=()
+	_CUSTOMS_DX_SCOPE=0
+	_CUSTOMS_DX_NSCOPE=0
 	_customs_dx_walk "${1-}" 0 '' 0
 	return 0
 }
@@ -202,7 +214,7 @@ _customs_dx_walk() {
 				;;
 			'(')
 				_customs_dx_word
-				_customs_dx_walk "$text" $((i + 1)) ')' "$strdepth"
+				_customs_dx_scoped "$text" $((i + 1)) ')' "$strdepth"
 				i=$((_CUSTOMS_DX_POS - 1))
 				;;
 			')')
@@ -261,11 +273,21 @@ _customs_dx_finish() {
 	_CUSTOMS_DX_POS=$((i + 1))
 }
 
+# _customs_dx_scoped <walk argument>...
+# _customs_dx_walk in a child scope: what it reads runs in a shell of its own.
+_customs_dx_scoped() {
+	local _dx_parent=$_CUSTOMS_DX_SCOPE
+	_CUSTOMS_DX_NSCOPE=$((_CUSTOMS_DX_NSCOPE + 1))
+	_CUSTOMS_DX_SCOPE=$_dx_parent/$_CUSTOMS_DX_NSCOPE
+	_customs_dx_walk "$@"
+	_CUSTOMS_DX_SCOPE=$_dx_parent
+}
+
 # _customs_dx_nest <open> <from> <closer>
 # Reads a `$( … )` or backtick body as commands, then keeps its text, opener
 # and closer included, in the current word.
 _customs_dx_nest() {
-	_customs_dx_walk "$text" "$2" "$3" "$strdepth"
+	_customs_dx_scoped "$text" "$2" "$3" "$strdepth"
 	w+=${text:$1:_CUSTOMS_DX_POS-$1}
 	inword=1
 	i=$((_CUSTOMS_DX_POS - 1))
@@ -479,12 +501,12 @@ _customs_dx_emit() {
 					elif [[ $s == -o || $s == +o ]]; then
 						j=$((j + 1))
 					elif [[ $s != [-+]* ]]; then
-						((flag)) && _customs_dx_walk "$s" 0 '' 1
+						((flag)) && _customs_dx_scoped "$s" 0 '' 1
 						break
 					fi
 					j=$((j + 1))
 				done
-				[[ -n $hd_body ]] && _customs_dx_walk "$hd_body" 0 '' 1
+				[[ -n $hd_body ]] && _customs_dx_scoped "$hd_body" 0 '' 1
 				;;
 			eval)
 				j=$((k + 1))
@@ -504,6 +526,7 @@ _customs_dx_emit() {
 		done
 		CUSTOMS_DX_CMDS+=("$s")
 		CUSTOMS_DX_DEPTHS+=("$strdepth")
+		CUSTOMS_DX_SCOPES+=("$_CUSTOMS_DX_SCOPE")
 	fi
 
 	words=()
@@ -652,6 +675,17 @@ customs_destructive_rm() {
 #       1 without --hard; otherwise 0, printing `<reason>\t<prompt text>` or
 #       nothing
 
+# A literal `git checkout` or `git switch` earlier on the line changes which
+# branch these judge. customs_destructive_check sets, before each call:
+#   _CUSTOMS_DX_OV       empty: the repository's own HEAD; ?: a checkout
+#                        customs couldn't follow, so the branch is unknown;
+#                        set: the branch below
+#   _CUSTOMS_DX_OV_NAME  that branch's name, for push
+#   _CUSTOMS_DX_OV_TIP   the commit it points at, for reset
+_CUSTOMS_DX_OV=''
+_CUSTOMS_DX_OV_NAME=''
+_CUSTOMS_DX_OV_TIP=''
+
 # _customs_dx_push_target <refspec>
 # Sets _CUSTOMS_DX_TARGET to the branch a refspec writes, or empty when it
 # can't be told: `:` (matching branches), a wildcard, or HEAD on a detached
@@ -668,7 +702,7 @@ _customs_dx_push_target() {
 customs_destructive_push() {
 	local repo=${1-}
 	shift
-	local forced=0 unknown=0 endopts=0 skip='' w remote='' optrepo=''
+	local forced=0 unknown=0 endopts=0 skip='' w j remote='' optrepo=''
 	local -a refspecs=()
 	for w in "$@"; do
 		if [[ -n $skip ]]; then
@@ -686,9 +720,19 @@ customs_destructive_push() {
 			-o | --push-option | --receive-pack | --exec) skip=1 ;;
 			--*) ;;
 			*)
-				# Short options bundle (-uf); -o takes the next word when last.
-				[[ $w == *f* ]] && forced=1
-				[[ $w == *o ]] && skip=1
+				# Short options bundle (-uf). -o takes the rest of the bundle
+				# as its value, or the next word when it ends the bundle.
+				j=1
+				while ((j < ${#w})); do
+					case ${w:j:1} in
+					f) forced=1 ;;
+					o)
+						((j == ${#w} - 1)) && skip=1
+						break
+						;;
+					esac
+					j=$((j + 1))
+				done
 				;;
 			esac
 		elif [[ -z $remote ]]; then
@@ -702,13 +746,18 @@ customs_destructive_push() {
 	[[ -n $remote ]] || remote=$optrepo
 
 	local reason='' what='' t
-	if ((unknown)) || [[ -z $repo ]]; then
+	if ((unknown)) || [[ -z $repo || $_CUSTOMS_DX_OV == '?' ]]; then
 		reason=unknown_target
 	else
-		local current upstream='' default=''
-		current=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null) || current=''
+		local current upstream='' default='' branch=''
+		if [[ $_CUSTOMS_DX_OV == set ]]; then
+			current=$_CUSTOMS_DX_OV_NAME
+			branch=$current
+		else
+			current=$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null) || current=''
+		fi
 		if [[ -z $remote || ${#refspecs[@]} -eq 0 ]]; then
-			upstream=$(git -C "$repo" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || upstream=''
+			upstream=$(git -C "$repo" rev-parse -q --abbrev-ref --symbolic-full-name "$branch@{u}" 2>/dev/null) || upstream=''
 		fi
 		[[ -n $remote ]] || remote=${upstream%%/*}
 		[[ -n $remote ]] || remote=origin
@@ -762,11 +811,21 @@ customs_destructive_reset() {
 	((hard)) || return 1
 	target=${target:-HEAD}
 
-	local reason='' what='' sha='' dirty ahead
-	if [[ -z $repo ]]; then
+	local reason='' what='' sha='' dirty ahead tip=HEAD rev=$target
+	if [[ $_CUSTOMS_DX_OV == set ]]; then
+		# HEAD is the branch checked out earlier on the line, not the
+		# repository's own.
+		tip=$_CUSTOMS_DX_OV_TIP
+		case $rev in
+		HEAD@* | @\{*) rev='' ;;
+		HEAD | HEAD[~^]*) rev=$tip${rev#HEAD} ;;
+		@ | @[~^]*) rev=$tip${rev#@} ;;
+		esac
+	fi
+	if [[ -z $repo || $_CUSTOMS_DX_OV == '?' ]]; then
 		reason=unknown_target
 	else
-		sha=$(git -C "$repo" rev-parse -q --verify "$target^{commit}" 2>/dev/null) || sha=''
+		[[ -n $rev ]] && sha=$(git -C "$repo" rev-parse -q --verify "$rev^{commit}" 2>/dev/null) || sha=''
 		if ! dirty=$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null); then
 			reason=unknown_target
 		elif [[ -n $dirty ]]; then
@@ -774,7 +833,7 @@ customs_destructive_reset() {
 			what="discards uncommitted changes to tracked files"
 		elif [[ -z $sha ]]; then
 			reason=unknown_target
-		elif ! ahead=$(git -C "$repo" rev-list -n1 HEAD --not "$sha" --remotes 2>/dev/null); then
+		elif ! ahead=$(git -C "$repo" rev-list -n1 "$tip" --not "$sha" --remotes 2>/dev/null); then
 			reason=unknown_target
 		elif [[ -n $ahead ]]; then
 			reason=unpushed_commits
@@ -804,8 +863,14 @@ customs_destructive_reset() {
 # Each command is judged from a directory that starts at <cwd> and follows
 # the line's literal `cd` and `pushd`. A target customs can't read (`$X`, a
 # backtick, `cd -`, `popd`) makes it unknown, and anything relative judged
-# after that asks. A `cd` inside a subshell is followed too, which can only
-# make a later command ask, never pass.
+# after that asks. A git push or reset is judged on the branch a literal
+# `git checkout` or `git switch` earlier on the line moved to, in the same
+# repository; one customs can't follow makes the branch unknown, so it asks.
+#
+# Both follow the shell they run in (CUSTOMS_DX_SCOPES): a `cd` or checkout
+# inside ( ), $( ), backticks, <( ) or a script handed to a shell applies to
+# the rest of that scope and is undone when it ends. One inside `{ }` or eval
+# carries on, as it does in bash.
 #
 # git is read only for a command already known to be destructive, so a line
 # of `git status` and `git log` starts no git process here.
@@ -933,6 +998,177 @@ _customs_dx_nested() {
 	return 0
 }
 
+_CUSTOMS_DX_GS=$'\x1d'
+_CUSTOMS_DX_RS=$'\x1e'
+# A branch or start point customs can't read: a variable, a substitution, a
+# glob, or a reflog form like @{-1}.
+_CUSTOMS_DX_UNREADABLE_REF_RE='[]$`*?[]|@\{|^-'
+
+# _customs_dx_checkout <checkout|switch> <word>...
+# Reads what a `git checkout` or `git switch` does to the branch. Sets
+# _CUSTOMS_DX_CO_KIND to
+#   none     it restores files or changes nothing (`checkout -- f`,
+#            `checkout <commit> -- f`, `checkout <tree> f`)
+#   switch   it switches to the branch _CUSTOMS_DX_CO_NAME
+#   new      it makes _CUSTOMS_DX_CO_NAME at _CUSTOMS_DX_CO_START (empty: HEAD)
+#   unknown  anything else: -, --detach, --orphan, an option customs doesn't
+#            know, or a name it can't read
+_customs_dx_checkout() {
+	local sub=$1 w create=0 dashdash=0 kind=''
+	local -a pos=()
+	shift
+	_CUSTOMS_DX_CO_NAME='' _CUSTOMS_DX_CO_START=''
+	while (($#)); do
+		w=$1
+		shift
+		((dashdash)) && continue
+		case $w in
+		--) dashdash=1 ;;
+		-q | --quiet | -f | --force | -m | --merge | --progress | --no-progress | \
+			--recurse-submodules | --no-recurse-submodules | --ignore-other-worktrees | \
+			--no-track | --guess | --no-guess | --discard-changes) ;;
+		-b | -B | -c | -C | --create | --force-create)
+			if [[ $sub == checkout && ($w == -b || $w == -B) ]] ||
+				[[ $sub == switch && $w != -b && $w != -B ]]; then
+				create=1
+				_CUSTOMS_DX_CO_NAME=${1-}
+				(($#)) && shift
+			else
+				kind=unknown
+			fi
+			;;
+		-*) kind=unknown ;;
+		*) pos+=("$w") ;;
+		esac
+	done
+	if [[ -z $kind ]]; then
+		if ((create)); then
+			if ((dashdash || ${#pos[@]} > 1)) || [[ -z $_CUSTOMS_DX_CO_NAME ]]; then
+				kind=unknown
+			else
+				kind=new
+				_CUSTOMS_DX_CO_START=${pos[0]-}
+			fi
+		elif [[ $sub == checkout ]] && ((dashdash || ${#pos[@]} != 1)); then
+			kind=none
+		elif ((dashdash || ${#pos[@]} != 1)); then
+			kind=unknown
+		else
+			kind=switch
+			_CUSTOMS_DX_CO_NAME=${pos[0]}
+		fi
+	fi
+	if [[ $kind == new || $kind == switch ]] &&
+		[[ $_CUSTOMS_DX_CO_NAME =~ $_CUSTOMS_DX_UNREADABLE_REF_RE ||
+			$_CUSTOMS_DX_CO_START =~ $_CUSTOMS_DX_UNREADABLE_REF_RE ]]; then
+		kind=unknown
+	fi
+	_CUSTOMS_DX_CO_KIND=$kind
+}
+
+# Checkouts are kept in the caller's `br`, one entry per checkout, each a GS,
+# then the directory the git command ran in (empty when unknown), an RS, and
+# either ? or the branch name, CUSTOMS_DX_SEP and where it points: b:<name>
+# for a branch git looks up when it switches, r:<rev> for a start point.
+
+# _customs_dx_br_find <repo_dir>
+# Sets _CUSTOMS_DX_BRV to the last checkout recorded in <repo_dir>'s
+# repository, or empty. An entry from a directory customs couldn't tell
+# matches every repository. Reads git only to compare different directories.
+_customs_dx_br_find() {
+	local g=$1 rest=$br e key top='' topread=0 ktop
+	_CUSTOMS_DX_BRV=''
+	while [[ $rest == "$_CUSTOMS_DX_GS"* ]]; do
+		rest=${rest#"$_CUSTOMS_DX_GS"}
+		e=${rest%%"$_CUSTOMS_DX_GS"*}
+		rest=${rest:${#e}}
+		key=${e%%"$_CUSTOMS_DX_RS"*}
+		if [[ -z $key || $key == "$g" ]]; then
+			_CUSTOMS_DX_BRV=${e#*"$_CUSTOMS_DX_RS"}
+			continue
+		fi
+		if ((!topread)); then
+			top=$(git -C "$g" rev-parse --show-toplevel 2>/dev/null) || top=''
+			topread=1
+		fi
+		[[ -n $top ]] || continue
+		ktop=$(git -C "$key" rev-parse --show-toplevel 2>/dev/null) || continue
+		[[ $ktop == "$top" ]] && _CUSTOMS_DX_BRV=${e#*"$_CUSTOMS_DX_RS"}
+	done
+	return 0
+}
+
+# _customs_dx_br_resolve <repo_dir> <entry value>
+# Sets _CUSTOMS_DX_OV, _CUSTOMS_DX_OV_NAME and _CUSTOMS_DX_OV_TIP for the rules.
+# A branch switched to is a local branch, else the one remote branch git
+# would create it from; a tag, a commit or a path is not a branch.
+_customs_dx_br_resolve() {
+	local repo=$1 v=$2 spec ref refs line tip=''
+	_CUSTOMS_DX_OV='' _CUSTOMS_DX_OV_NAME='' _CUSTOMS_DX_OV_TIP=''
+	[[ -n $v ]] || return 0
+	_CUSTOMS_DX_OV='?'
+	[[ $v == '?' ]] && return 0
+	_CUSTOMS_DX_OV_NAME=${v%%"$CUSTOMS_DX_SEP"*}
+	spec=${v#*"$CUSTOMS_DX_SEP"}
+	case $spec in
+	b:*)
+		ref=${spec#b:}
+		if git -C "$repo" show-ref --verify -q "refs/heads/$ref" 2>/dev/null; then
+			tip=refs/heads/$ref
+		elif refs=$(git -C "$repo" for-each-ref --format='%(refname)' refs/remotes 2>/dev/null); then
+			while IFS= read -r line; do
+				[[ $line == refs/remotes/*/"$ref" && ${line#refs/remotes/} != */*/"$ref" ]] || continue
+				if [[ -n $tip ]]; then
+					tip=''
+					break
+				fi
+				tip=$line
+			done <<<"$refs"
+		fi
+		;;
+	r:*)
+		tip=$(git -C "$repo" rev-parse -q --verify "${spec#r:}^{commit}" 2>/dev/null) || tip=''
+		;;
+	esac
+	[[ -n $tip ]] || return 0
+	_CUSTOMS_DX_OV='set'
+	_CUSTOMS_DX_OV_TIP=$tip
+}
+
+# _customs_dx_record_checkout <repo_dir> <checkout|switch> <word>...
+# Adds what a checkout did to `br`.
+_customs_dx_record_checkout() {
+	local g=$1 v start
+	shift
+	_customs_dx_checkout "$@"
+	case $_CUSTOMS_DX_CO_KIND in
+	none) return 0 ;;
+	switch) v=$_CUSTOMS_DX_CO_NAME$CUSTOMS_DX_SEP"b:$_CUSTOMS_DX_CO_NAME" ;;
+	new)
+		start=$_CUSTOMS_DX_CO_START
+		_customs_dx_br_find "$g"
+		if [[ -z $start || $start == HEAD || $start == @ ]]; then
+			# HEAD here is wherever an earlier checkout left it.
+			if [[ -z $_CUSTOMS_DX_BRV ]]; then
+				v=r:HEAD
+			elif [[ $_CUSTOMS_DX_BRV == '?' ]]; then
+				v=''
+			else
+				v=${_CUSTOMS_DX_BRV#*"$CUSTOMS_DX_SEP"}
+			fi
+		elif [[ -n $_CUSTOMS_DX_BRV && ($start == HEAD* || $start == @*) ]]; then
+			v=''
+		else
+			v=r:$start
+		fi
+		if [[ -n $v ]]; then v=$_CUSTOMS_DX_CO_NAME$CUSTOMS_DX_SEP$v; else v='?'; fi
+		;;
+	*) v='?' ;;
+	esac
+	[[ -n $g ]] || v='?'
+	br+=$_CUSTOMS_DX_GS$g$_CUSTOMS_DX_RS$v
+}
+
 # The CUSTOMS_DX_* variables it sets are read by the hook.
 # shellcheck disable=SC2034
 customs_destructive_check() {
@@ -940,27 +1176,46 @@ customs_destructive_check() {
 	CUSTOMS_DX_ACTION='' CUSTOMS_DX_REASON='' CUSTOMS_DX_TEXT=''
 	customs_destructive_parse "$text" || return 3
 
-	local dir='' project_known=0 first='' out='' action fn i m w gdir gunknown
-	local k n=${#CUSTOMS_DX_CMDS[@]}
-	local -a words
+	local dir='' br='' project_known=0 first='' out='' action fn i m w gdir gunknown
+	local k n=${#CUSTOMS_DX_CMDS[@]} sc seg t=0
+	local -a words st_path st_dir st_br
 	if [[ $cwd == /* ]]; then
 		_customs_dx_norm / "$cwd"
 		dir=$_CUSTOMS_DX_NORM
 	fi
+	# One entry per scope open around the current command, the line's own
+	# first: its path, and the directory and checkouts in force there.
+	st_path=(0) st_dir=("$dir") st_br=('')
 
 	for ((k = 0; k < n; k++)); do
+		# Leave the scopes this command is not in, undoing their cd and
+		# checkouts, then enter the ones it is in with their parent's.
+		sc=${CUSTOMS_DX_SCOPES[k]-0}
+		while ((t > 0)) && [[ $sc != "${st_path[t]}" && $sc != "${st_path[t]}"/* ]]; do
+			t=$((t - 1))
+		done
+		while [[ $sc == "${st_path[t]}"/* ]]; do
+			seg=${sc#"${st_path[t]}"/}
+			st_path[t + 1]=${st_path[t]}/${seg%%/*}
+			st_dir[t + 1]=${st_dir[t]}
+			st_br[t + 1]=${st_br[t]}
+			t=$((t + 1))
+		done
+		dir=${st_dir[t]} br=${st_br[t]}
+
 		_customs_dx_split "${CUSTOMS_DX_CMDS[k]}"
 		words=("${_CUSTOMS_DX_WORDS[@]}")
 		m=${#words[@]}
 		action='' out=''
+		_CUSTOMS_DX_OV=''
 		case ${words[0]} in
 		cd | pushd)
 			_customs_dx_cd "$dir" "${words[@]:1}"
-			dir=$_CUSTOMS_DX_DIR
+			st_dir[t]=$_CUSTOMS_DX_DIR
 			continue
 			;;
 		popd)
-			dir=''
+			st_dir[t]=''
 			continue
 			;;
 		rm)
@@ -999,6 +1254,11 @@ customs_destructive_check() {
 			done
 			((gunknown)) && gdir=''
 			case ${words[i]-} in
+			checkout | switch)
+				_customs_dx_record_checkout "$gdir" "${words[@]:i}"
+				st_br[t]=$br
+				continue
+				;;
 			push) fn=customs_destructive_push action=force_push ;;
 			reset) fn=customs_destructive_reset action=reset_hard ;;
 			*) continue ;;
@@ -1010,6 +1270,10 @@ customs_destructive_check() {
 			if [[ -z $gdir ]]; then
 				out=$("$fn" '' "${words[@]:i+1}")
 			elif [[ $(git -C "$gdir" rev-parse --is-inside-work-tree 2>/dev/null) == true ]]; then
+				if [[ -n $br ]]; then
+					_customs_dx_br_find "$gdir"
+					_customs_dx_br_resolve "$gdir" "$_CUSTOMS_DX_BRV"
+				fi
 				out=$("$fn" "$gdir" "${words[@]:i+1}")
 			fi
 			# Outside any work tree git fails on its own: a pass.
