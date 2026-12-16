@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.7...ecosystem-v0.92.0) (2026-12-16)
+
+
+### Features
+
+* **customs:** ask before destructive git and rm commands :stop_sign: ([#697](https://github.com/onlooker-community/ecosystem/issues/697)) ([69b8192](https://github.com/onlooker-community/ecosystem/commit/69b81921a25e471b789b2d4598a5ebfa3f471ef5))
+
 ## [0.91.7](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.6...ecosystem-v0.91.7) (2026-12-15)
 
 

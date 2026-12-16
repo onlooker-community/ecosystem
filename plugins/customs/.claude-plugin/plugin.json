@@ -1,6 +1,6 @@
 {
   "name": "customs",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "description": "Outbound secret gate and destructive-command gate. Asks when a secret-shaped literal in a Bash command or WebFetch URL is headed to a host that is not where that kind of secret goes, and before a force push to the default branch, a hard reset that would lose work, or an rm -rf outside the project. Deterministic, no model call. The counterpart to warden, which guards what comes in. Builds on the Onlooker ecosystem plugin.",
   "author": {
     "name": "Onlooker Community",
