@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.92.0...ecosystem-v0.92.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **scribe:** file a document where the session started :house: ([#700](https://github.com/onlooker-community/ecosystem/issues/700)) ([df92576](https://github.com/onlooker-community/ecosystem/commit/df925764a3257ab8eff2cf66670d8a7a4ffee5a7))
+
 ## [0.92.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.91.7...ecosystem-v0.92.0) (2026-12-16)
 
 

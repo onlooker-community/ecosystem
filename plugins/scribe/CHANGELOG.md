@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.13](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.12...scribe-v0.11.13) (2026-12-17)
+
+
+### Bug Fixes
+
+* **scribe:** file a document where the session started :house: ([#700](https://github.com/onlooker-community/ecosystem/issues/700)) ([df92576](https://github.com/onlooker-community/ecosystem/commit/df925764a3257ab8eff2cf66670d8a7a4ffee5a7))
+
 ## [0.11.12](https://github.com/onlooker-community/ecosystem/compare/scribe-v0.11.11...scribe-v0.11.12) (2026-12-15)
 
 
