@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/onlooker-community/ecosystem/compare/assayer-v1.7.8...assayer-v1.8.0) (2026-12-17)
+
+
+### Features
+
+* record the tokens of every plugin model call :abacus: ([#703](https://github.com/onlooker-community/ecosystem/issues/703)) ([3c0516b](https://github.com/onlooker-community/ecosystem/commit/3c0516b5470f6438fd8c840f8a3e9d0d6ed61fc4))
+
 ## [1.7.8](https://github.com/onlooker-community/ecosystem/compare/assayer-v1.7.7...assayer-v1.7.8) (2026-12-09)
 
 
