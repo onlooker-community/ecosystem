@@ -225,6 +225,17 @@ _scribe_format_document() {
 	}
 }
 
+# _scribe_transcript_start_cwd <transcript_path>
+# The first non-empty cwd the transcript records. first() stops jq at the match,
+# so no `| head` is needed — under pipefail that pipe lost the whole read
+# (ONL-335). fromjson? skips a line torn mid-write.
+_scribe_transcript_start_cwd() {
+	local transcript_path="${1:-}"
+	[[ -f "$transcript_path" ]] || return 0
+	jq -nRr 'first(inputs | fromjson? | .cwd? | strings | select(length > 0)) // empty' \
+		"$transcript_path" 2>/dev/null || true
+}
+
 scribe_distill() {
 	local session_id="${1:-}"
 	local cwd="${2:-}"
@@ -316,8 +327,22 @@ scribe_distill() {
 	# parent's. project_root is where this document gets written and what it
 	# names, which for a worktree is the worktree itself — the parent is a tree
 	# this session never touched (ecosystem-449.37).
+	#
+	# The cwd Stop reports is wherever the session's shell is now. A `cd` to the
+	# folder holding the repos, or a worktree removed before Stop, leaves one that
+	# is no repo, and the document went to unknown/ while the project kept an
+	# older one (ONL-373). Then fall back to the cwd the session started in. A
+	# resolvable Stop cwd still wins.
 	local project_key project_root output_dir
 	onlooker_project_resolve "$cwd"
+	if [[ -z "$ONLOOKER_PROJECT_KEY" ]]; then
+		local start_cwd
+		start_cwd=$(_scribe_transcript_start_cwd "$transcript_path")
+		if [[ -n "$start_cwd" && "$start_cwd" != "$cwd" ]]; then
+			onlooker_project_resolve "$start_cwd"
+			[[ -n "$ONLOOKER_PROJECT_KEY" ]] && cwd="$start_cwd"
+		fi
+	fi
 	project_key="$ONLOOKER_PROJECT_KEY"
 	project_root=$(onlooker_worktree_root "$cwd")
 	[[ -z "$project_root" ]] && project_root=$(onlooker_project_repo_root "$cwd")
