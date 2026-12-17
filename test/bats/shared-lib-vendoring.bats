@@ -174,3 +174,53 @@ _libs_sourced_from_own_tree() {
 	[ "$checked" -gt 0 ] || { echo "matched no source lines at all"; return 1; }
 	[ -z "$missing" ] || { echo "sources it but does not vendor it: $missing"; return 1; }
 }
+
+# --adopt makes the first copy of an on-demand lib, which a plain sync never
+# creates (ONL-375). Run against a copy of the script in a scratch tree, so the
+# test never writes into a real plugin.
+_adopt_tree() {
+	local tree="${BATS_TEST_TMPDIR}/tree"
+	mkdir -p "${tree}/scripts/lib" "${tree}/plugins/alpha/scripts/lib" "${tree}/plugins/beta/scripts/lib"
+	cp "${REPO_ROOT}/scripts/sync-shared-libs.sh" "${REPO_ROOT}/scripts/lib-fingerprint.sh" "${tree}/scripts/"
+	cp "${REPO_ROOT}"/scripts/lib/*.sh "${REPO_ROOT}"/scripts/lib/*.json "${tree}/scripts/lib/"
+	printf '%s' "$tree"
+}
+
+@test "--adopt creates a byte-identical first copy of an on-demand lib" {
+	local tree
+	tree=$(_adopt_tree)
+	run "${tree}/scripts/sync-shared-libs.sh" --adopt onlooker-llm.sh alpha
+	[ "$status" -eq 0 ] || return 1
+	[[ "$output" == *"adopted plugins/alpha/scripts/lib/onlooker-llm.sh"* ]] || return 1
+	cmp -s "${tree}/scripts/lib/onlooker-llm.sh" "${tree}/plugins/alpha/scripts/lib/onlooker-llm.sh" || return 1
+	# Only where asked.
+	[ ! -f "${tree}/plugins/beta/scripts/lib/onlooker-llm.sh" ]
+}
+
+@test "--adopt refuses a lib that is not on-demand" {
+	local tree
+	tree=$(_adopt_tree)
+	run "${tree}/scripts/sync-shared-libs.sh" --adopt hook-health.sh alpha
+	[ "$status" -eq 2 ] || return 1
+	[[ "$output" == *"not in ON_DEMAND_LIBS"* ]] || return 1
+	[ ! -f "${tree}/plugins/alpha/scripts/lib/hook-health.sh" ]
+}
+
+@test "--adopt refuses a plugin that does not exist" {
+	local tree
+	tree=$(_adopt_tree)
+	run "${tree}/scripts/sync-shared-libs.sh" --adopt onlooker-llm.sh nope
+	[ "$status" -eq 2 ] || return 1
+	[[ "$output" == *"no such plugin lib directory: plugins/nope/scripts/lib"* ]]
+}
+
+@test "an adopted copy is kept in sync by a plain sync" {
+	local tree
+	tree=$(_adopt_tree)
+	"${tree}/scripts/sync-shared-libs.sh" --adopt onlooker-llm.sh alpha >/dev/null
+	printf '# canonical edit\n' >> "${tree}/scripts/lib/onlooker-llm.sh"
+	run "${tree}/scripts/sync-shared-libs.sh" --check
+	[ "$status" -eq 1 ] || return 1
+	"${tree}/scripts/sync-shared-libs.sh" >/dev/null
+	cmp -s "${tree}/scripts/lib/onlooker-llm.sh" "${tree}/plugins/alpha/scripts/lib/onlooker-llm.sh"
+}
