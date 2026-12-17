@@ -13,7 +13,7 @@ The ecosystem is a **Claude Code plugin marketplace**. Its plugins write to a sh
 
 ## Core concepts
 
-- **Shared event substrate.** The `ecosystem` plugin is always-on infrastructure. The other plugins emit [canonical Onlooker events](https://github.com/onlooker-community/schema) through its `scripts/lib/onlooker-event.mjs`; nothing writes the log directly. Event types follow `<plugin>.<noun>.<verb>` (e.g. `tribunal.gate.blocked`, `inspector.run.completed`).
+- **Shared event substrate.** The `ecosystem` plugin is always-on infrastructure. The other plugins emit [canonical Onlooker events](https://github.com/onlooker-community/onlooker/tree/main/packages/schema) through its `scripts/lib/onlooker-event.mjs`; nothing writes the log directly. Event types follow `<plugin>.<noun>.<verb>` (e.g. `tribunal.gate.blocked`, `inspector.run.completed`).
 - **Plugins compose, they don't couple.** Plugins coordinate only by reading and writing the JSONL event bus — no plugin calls another directly, and none depends on another plugin. So `bursar` can roll up `governor.session.complete` events without importing governor, and degrade gracefully when it's absent. A plugin needs `ecosystem` only to emit: without it, it still runs and keeps its own files, but writes nothing to the event log, so the plugins that read the log, such as `bursar` and `counsel`, find nothing there.
 - **Stable project keys.** Artifacts are partitioned by a project key — the first 12 hex chars of `SHA256(remote:<origin-url>)`, falling back to the repo root for remote-less checkouts — so history stays attached to a project across clones and worktrees.
 - **One storage root.** Runtime artifacts live under `$ONLOOKER_DIR` (default `$HOME/.onlooker/`), namespaced per plugin and project. Plugins fail soft when it's absent — a plugin never blocks a session it wasn't invited to.
@@ -140,7 +140,7 @@ npm run test:ci         # shellcheck + bats + schema + lint
 
 Tests live under `test/bats/` and `test/node/` and use an isolated temp home, so nothing writes to your real `~/.onlooker/`.
 
-Hooks emit [canonical Onlooker events](https://github.com/onlooker-community/schema) via `scripts/lib/onlooker-event.mjs`; shared bash helpers live in `scripts/lib/`. New event types must be registered in `@onlooker-community/schema` before a plugin emits them. The test suite validates every event against the schema, and CI checks against the published schemas. The emitter itself doesn't validate at runtime ([ADR-005](docs/adr/005-runtime-emitter-fails-open.md)).
+Hooks emit [canonical Onlooker events](https://github.com/onlooker-community/onlooker/tree/main/packages/schema) via `scripts/lib/onlooker-event.mjs`; shared bash helpers live in `scripts/lib/`. New event types must be registered in `@onlooker-community/schema` before a plugin emits them. The test suite validates every event against the schema, and CI checks against the published schemas. The emitter itself doesn't validate at runtime ([ADR-005](docs/adr/005-runtime-emitter-fails-open.md)).
 
 To add a plugin, open a pull request, or learn how releases work, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
