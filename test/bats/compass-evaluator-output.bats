@@ -95,6 +95,7 @@ setup() {
 			'{score: $s, primary_concern: $c, one_line_rationale: "stub"}'
 	STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	DRIVER="${BATS_TEST_TMPDIR}/drive-eval.sh"
 	cat > "$DRIVER" <<-'DRV'
@@ -277,6 +278,7 @@ _running_claude() {
 	printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' \
 		'printf "%s\n" "{\"score\":0.77,\"primary_concern\":\"none\",\"one_line_rationale\":\"running\"}"' > "$bin"
 	chmod +x "$bin"
+	stub_claude_json "$bin"
 	printf '%s' "$bin"
 }
 

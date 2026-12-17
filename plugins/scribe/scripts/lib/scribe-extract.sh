@@ -24,6 +24,11 @@
 #         "summary":      string
 #       }
 
+# Every call goes through the shared wrapper (ONL-375). Sourced from beside
+# this file, so a test or hook that sources the extractor gets it too.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 _SCRIBE_EXTRACT_PROMPT='You are an intent documentation assistant. Analyze this agent session transcript and extract structured documentation about WHY changes were made — the problem context, decisions, tradeoffs, and constraints that shaped the work. This is documentation from intent, not from code.
 
 Do NOT describe what was done. Focus exclusively on why decisions were made.
@@ -122,7 +127,9 @@ scribe_extract_intent() {
 
 	local prompt_file
 	prompt_file=$(mktemp -t scribe-extract.XXXXXX 2>/dev/null) || prompt_file="/tmp/scribe-extract.$$"
-	trap 'rm -f "$prompt_file"' RETURN
+	# Removed right after the call, not by a RETURN trap. Under functrace
+	# (`set -T`, which bats sets) that trap fires as each function the wrapper
+	# calls returns, and deleted the prompt before claude read it.
 
 	{
 		printf '%s' "$_SCRIBE_EXTRACT_PROMPT"
@@ -131,43 +138,27 @@ scribe_extract_intent() {
 		printf '</session_transcript>\n'
 	} > "$prompt_file"
 
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-
-	if ! command -v "$claude_bin" >/dev/null 2>&1; then
-		printf 'scribe_extract_intent: claude CLI not found\n' >&2
-		return 1
-	fi
-
-	# No --max-tokens: the claude CLI has no such option and rejects it outright
-	# ("error: unknown option '--max-tokens'", exit 1). Passing it meant every
-	# extraction scribe ever attempted failed in ~0.14s, and because the CLI's
-	# stderr went to /dev/null the reason was never recorded anywhere — scribe
-	# wrote 13,201 capture files and produced not one distilled artifact. See
-	# ecosystem-449.54. The CLI has no output-token cap or temperature option
-	# either, so scribe ships no config for them (ONL-350).
+	# Through the shared wrapper (ONL-375), which runs this session's claude
+	# (ONL-330) with the prompt as the whole input (ONL-255) and records the
+	# call's tokens. No --max-tokens: the CLI rejects it, and passing it once
+	# failed every extraction scribe attempted (ecosystem-449.54).
 	#
-	# The prompt has to be the whole input (ONL-255): no CLAUDE.md, MEMORY.md,
-	# MCP servers or inherited thinking budget.
-	local claude_args=(-p --max-turns 1 --model "$model" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-
-	# Keep the CLI's stderr. Discarding it is what made the flag bug survive:
-	# a hard failure and a quiet no-op looked identical from the outside.
+	# Keep the reason a call failed. Discarding the CLI's stderr is what made
+	# that flag bug survive: a hard failure and a quiet no-op looked identical.
 	local cli_err
 	cli_err=$(mktemp -t scribe-extract-err.XXXXXX 2>/dev/null) || cli_err="/tmp/scribe-extract-err.$$"
 
-	local response=""
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
-	else
-		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>"$cli_err") || response=""
-	fi
+	local response="" rc=0
+	response=$(onlooker_llm_call scribe intent_document "$model" "$timeout_s" "$prompt_file" \
+		--emit scribe_emit_event 2>"$cli_err") || rc=$?
+	rm -f "$prompt_file"
 
-	if [[ -z "$response" ]]; then
+	if [[ "$rc" -eq 2 ]]; then
+		printf 'scribe_extract_intent: claude CLI not found\n' >&2
+		rm -f "$cli_err"
+		return 1
+	fi
+	if [[ "$rc" -ne 0 || -z "$response" ]]; then
 		printf 'scribe_extract_intent: claude CLI produced no output\n' >&2
 		[[ -s "$cli_err" ]] && cat "$cli_err" >&2
 		rm -f "$cli_err"

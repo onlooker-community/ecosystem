@@ -29,6 +29,7 @@ setup() {
 		echo '{"score": 0.9, "primary_concern": "none", "one_line_rationale": "stub"}'
 	STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 

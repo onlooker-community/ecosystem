@@ -41,6 +41,7 @@ cat >/dev/null
 printf '%s' '[{"text":"All tests pass.","type":"tests_pass","command_keyword":"test","confidence":0.9}]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 

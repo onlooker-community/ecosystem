@@ -42,6 +42,8 @@ REPO_ROOT="$(cd "${PLUGIN_ROOT}/../.." && pwd)"
 source "${PLUGIN_ROOT}/scripts/lib/echo-config.sh"
 # shellcheck source=lib/echo-judge-prompt.sh
 source "${PLUGIN_ROOT}/scripts/lib/echo-judge-prompt.sh"
+# shellcheck source=lib/onlooker-llm.sh
+source "${PLUGIN_ROOT}/scripts/lib/onlooker-llm.sh"
 
 REPEATS=2
 DRY_RUN=0
@@ -138,23 +140,13 @@ _ask() {
 	echo_build_pairwise_prompt "$rel_a" "$body_a" "$rel_b" "$body_b" > "$PROMPT_FILE"
 
 	# The prompt alone (ONL-255), so a measurement doesn't depend on whose
-	# CLAUDE.md, memory or thinking budget the run picked up.
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-	[[ -n "$EVAL_MODEL" ]] && args+=(--model "$EVAL_MODEL")
-
-	# The claude running this session, when there is one (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-
+	# CLAUDE.md, memory or thinking budget the run picked up, from the claude
+	# running this session when there is one (ONL-330). The shared wrapper
+	# does both (ONL-375). Echo has no emitter since its hooks were retired
+	# (ONL-103), so these hand-run calls record no event.
 	local response=""
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$TIMEOUT_SECS" "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$TIMEOUT_SECS" "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
-	else
-		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" < "$PROMPT_FILE" 2>/dev/null) || response=""
-	fi
+	response=$(onlooker_llm_call echo pairwise_measure "$EVAL_MODEL" "$TIMEOUT_SECS" "$PROMPT_FILE" \
+		2>/dev/null) || response=""
 
 	local clean verdict
 	clean=$(printf '%s' "$response" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//')

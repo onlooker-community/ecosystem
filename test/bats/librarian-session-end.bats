@@ -66,7 +66,7 @@ else
   printf '%s' '{"type":null,"title":"","body":"","confidence":0.2}'
 fi
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   export PATH="${STUB_BIN}:${PATH}"
 
   HOOK="${PLUGIN_ROOT}/scripts/hooks/librarian-session-end.sh"

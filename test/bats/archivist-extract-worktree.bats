@@ -81,6 +81,7 @@ cat > "${CLAUDE_PROMPT}"
 printf '%s' '{"decisions":[{"summary":"a decision worth keeping","detail":"why","files":["src/wt-only.ts","src/main-only.ts"]}],"dead_ends":[],"open_questions":[]}'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 

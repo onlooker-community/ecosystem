@@ -56,6 +56,7 @@ cat <<'JSON'
 JSON
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	# Enough events on the bus to clear capture.min_events.

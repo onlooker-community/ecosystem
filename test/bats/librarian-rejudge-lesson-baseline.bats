@@ -50,7 +50,7 @@ _stub_claude() {
 cat > "\$(mktemp "${PROMPTS}/p.XXXXXX")"
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"fresh","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.97}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -124,7 +124,7 @@ STUB
 	STUB_BIN="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$STUB_BIN"
 	printf '#!/usr/bin/env bash\ncat >/dev/null\n' > "${STUB_BIN}/claude"
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	run "$REJUDGE" "$BASELINE" "$OUT"
@@ -149,7 +149,7 @@ else
 	printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"fresh","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.97}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	# The only judged row fails, which is "every panel empty".

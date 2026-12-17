@@ -62,6 +62,8 @@ source "${PLUGIN_ROOT}/scripts/lib/archivist-storage.sh"
 source "${PLUGIN_ROOT}/scripts/lib/archivist-config.sh"
 # shellcheck source=../lib/archivist-events.sh
 CLAUDE_PLUGIN_ROOT="${_ECOSYSTEM_ROOT:-$PLUGIN_ROOT}" source "${PLUGIN_ROOT}/scripts/lib/archivist-events.sh"
+# shellcheck source=../lib/onlooker-llm.sh
+source "${PLUGIN_ROOT}/scripts/lib/onlooker-llm.sh"
 
 # Always approve compaction at exit, no matter what happened above.
 _approve() {
@@ -169,31 +171,17 @@ trap 'rm -f "$PROMPT_FILE"; _approve "Archivist extraction errored out, compacti
 } > "$PROMPT_FILE"
 
 # ----------------------------------------------------------------------------
-# Invoke `claude -p`. We rely on its default JSON-only output mode when asked
-# for JSON in the prompt; we don't pass --output-format because we want the
-# raw text we asked for.
+# Invoke `claude -p` through the shared wrapper (ONL-375). It passes the prompt
+# as the whole input (ONL-255), turns thinking off (ONL-310), prints only the
+# reply text we asked for, and records the call's tokens.
 # ----------------------------------------------------------------------------
-
-# The prompt has to be the whole input (ONL-255). Without these flags the
-# nested session loads both CLAUDE.md files, the project's MEMORY.md and the
-# user's MCP servers, and inherits the user's MAX_THINKING_TOKENS, which made
-# compass's Haiku calls take 11-17s instead of about 3s (ONL-310).
-CLAUDE_ARGS=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-	--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-[[ -n "$EXTRACTION_MODEL" ]] && CLAUDE_ARGS+=(--model "$EXTRACTION_MODEL")
 
 # 90-second hard ceiling on extraction so a hung LLM call never blocks the
 # user's compaction more than that.
 EXTRACTION_TIMEOUT=90
 
-RESPONSE=""
-if command -v timeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 timeout "$EXTRACTION_TIMEOUT" "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
-elif command -v gtimeout >/dev/null 2>&1; then
-	RESPONSE=$(MAX_THINKING_TOKENS=0 gtimeout "$EXTRACTION_TIMEOUT" "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
-else
-	RESPONSE=$(MAX_THINKING_TOKENS=0 "$CLAUDE_BIN" "${CLAUDE_ARGS[@]}" < "$PROMPT_FILE" 2>/dev/null) || RESPONSE=""
-fi
+RESPONSE=$(onlooker_llm_call archivist transcript_extract "$EXTRACTION_MODEL" "$EXTRACTION_TIMEOUT" "$PROMPT_FILE" \
+	--emit archivist_emit_event 2>/dev/null) || RESPONSE=""
 
 if [[ -z "$RESPONSE" ]]; then
 	_approve "Archivist: extraction returned no output"

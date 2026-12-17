@@ -46,7 +46,7 @@ printf '%s\n' "$@" > "$ARGV_LOG"
 while (( $# )); do
   case "$1" in
     -p|--print|--strict-mcp-config) ;;
-    --max-turns|--model|--settings|--setting-sources|--mcp-config) shift ;;
+    --max-turns|--model|--settings|--setting-sources|--mcp-config|--output-format) shift ;;
     --*)
       printf "error: unknown option '%s'\n" "$1" >&2
       exit 1
@@ -59,6 +59,7 @@ cat >/dev/null
 printf '%s' '{"problem":"p","decisions":["d"],"tradeoffs":["t"],"constraints":["c"],"out_of_scope":["o"],"summary":"s"}'
 STUB
   chmod +x "${STUB_BIN}/claude"
+  stub_claude_json "${STUB_BIN}/claude"
   export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -139,6 +140,7 @@ cat > "$PROMPT_LOG"
 printf '%s' '{"problem":"p","decisions":[],"tradeoffs":[],"constraints":[],"out_of_scope":[],"summary":"s"}'
 STUB
   chmod +x "${STUB_BIN}/claude"
+  stub_claude_json "${STUB_BIN}/claude"
   cat > "${BATS_TEST_TMPDIR}/drive.sh" <<'DRV'
 #!/usr/bin/env bash
 set -uo pipefail

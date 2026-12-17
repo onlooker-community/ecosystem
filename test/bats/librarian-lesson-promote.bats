@@ -40,7 +40,7 @@ setup() {
 echo "claude was invoked but promotion must spend no tokens" >&2
 exit 99
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 

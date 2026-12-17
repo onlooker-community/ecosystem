@@ -70,7 +70,7 @@ else
   printf '%s' '{"type":null,"title":"","body":"","confidence":0.2}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	HOOK="${PLUGIN_ROOT}/scripts/hooks/librarian-session-end.sh"
@@ -280,7 +280,7 @@ _events_of() {
 cat >/dev/null
 exit 1
 BROKEN
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run bash "$WORKER" "$queued"
 	[ "$status" -eq 0 ] || return 1
@@ -313,7 +313,7 @@ else
   printf '%s' '{"type":null,"title":"","body":"","confidence":0.2}'
 fi
 PARTIAL
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run _run_hook
 	[ "$status" -eq 0 ] || return 1
@@ -437,7 +437,7 @@ cat >/dev/null
 touch "${started}"
 sleep 5
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	bash "$WORKER" "$queued" >/dev/null 2>&1 3>&- &
 	local pid=$! i
@@ -609,7 +609,7 @@ cat >/dev/null
 printf '%s\n' "\$@" > "${args_log}"
 printf '%s' '{"type":null,"title":"","body":"","confidence":0.2}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	# shellcheck disable=SC1091
 	source "${PLUGIN_ROOT}/scripts/lib/librarian-classifier.sh"

@@ -89,3 +89,12 @@ librarian_emit() {
 	mkdir -p "$(dirname "$log_path")" 2>/dev/null
 	onlooker_append_line "$log_path" "$event_json" 2>/dev/null
 }
+
+# librarian_emit in the shape the shared nested-claude wrapper calls its
+# emitter: <event_type> <payload> (ONL-375). The session is the classify
+# worker's $SESSION_ID, else this session's.
+#
+# Usage: onlooker_llm_call librarian <purpose> ... --emit librarian_llm_emit
+librarian_llm_emit() {
+	librarian_emit "$1" "${SESSION_ID:-${CLAUDE_SESSION_ID:-unknown}}" "$2"
+}

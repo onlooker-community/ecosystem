@@ -42,6 +42,12 @@ Tribunal's and assayer's outcomes, scores and claim counts leave your machine on
 
 Every nested call runs `claude -p` with hooks, MCP servers, setting sources and auto-memory turned off, so a nested session can't start more calls of its own. All default to Haiku 4.5 unless noted. Each model is configurable under the key shown.
 
+Every call goes through one shared wrapper, `scripts/lib/onlooker-llm.sh`. It asks the CLI for JSON output, which carries the call's token counts, and keeps only the reply text. Nothing more is sent: the prompt is the same.
+
+**A call costs more than its prompt.** Even with everything above turned off, each nested session still loads Claude Code's own system prompt and tool definitions. Measured on Claude Code 2.1.309, a 30-character prompt to Haiku 4.5 read 15,799 cached tokens and wrote 3,695 more to the cache: about $0.009 at list price before the prompt itself. Compass's 5 samples per check each pay that.
+
+**Each call is recorded as an `onlooker.llm.*` event** (ONL-375). See [The shared event log](#the-shared-event-log). Echo's measurement scripts are the exception: echo has no event emitter, so their calls are never recorded.
+
 | Plugin | When | Calls per firing | What it sends | Model key | Source |
 |--------|------|------------------|---------------|-----------|--------|
 | archivist | `PreCompact`, manual or automatic | 1 | The last 60,000 bytes of the raw transcript, tool calls and results included. Not redacted. | `archivist.extraction.model` | `plugins/archivist/scripts/hooks/archivist-extract.sh` |
@@ -77,6 +83,8 @@ Every plugin writes events to `logs/onlooker-events.jsonl` through the ecosystem
 - A random `machine_id` stored on your machine, stamped on every event.
 
 Some plugins add more: assayer's contradiction events include a Bash command and 240 characters of its output, and inspector's failure events include up to 4,096 bytes of lint output.
+
+Plugins that call a model add one `onlooker.llm.completed`, `onlooker.llm.failed` or `onlooker.llm.skipped` event per call. Each carries the purpose of the call, the model id, token counts by category (input, cache writes at 5 minutes and 1 hour, cache reads, output), the number of turns, the duration and the outcome. **Never the prompt, the reply or an error message**, which the schema enforces.
 
 `onlooker sync` reads this log to build its session summaries. It counts events and never sends one. Only the opt-in switches make it open payloads. For example, with `onlooker quality on` it reads four event types:
 

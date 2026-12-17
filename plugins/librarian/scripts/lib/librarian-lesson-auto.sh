@@ -50,6 +50,11 @@ _librarian_lesson_auto_record_promote_error() {
 # correct in isolation and failed on every real candidate.
 _LIBRARIAN_LESSON_JUDGE_MAX_TURNS=4
 
+# Every judge call goes through the shared wrapper (ONL-375). Sourced from
+# beside this file, so every caller of the jury gets it.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 # Dispatch one judge by NAME and print its raw verdict JSON.
 #
 # `claude -p --agent <name>` resolves a plugin-provided agent, which is what
@@ -71,26 +76,25 @@ _LIBRARIAN_LESSON_JUDGE_MAX_TURNS=4
 # Usage: _librarian_lesson_auto_judge <agent_name> <prompt> [model]
 _librarian_lesson_auto_judge() {
 	local agent="$1" prompt="$2" model="${3:-}"
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-	command -v "$claude_bin" >/dev/null 2>&1 || return 0
-
-	local args=(-p --max-turns "$_LIBRARIAN_LESSON_JUDGE_MAX_TURNS" --agent "$agent" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false,"enabledPlugins":{"tribunal@onlooker-community":true}}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-	[[ -n "$model" ]] && args+=(--model "$model")
 
 	local timeout_seconds response=""
 	timeout_seconds=$(librarian_config_get '.librarian.lesson_transform.timeout_seconds' 2>/dev/null)
 	case "$timeout_seconds" in ''|null) timeout_seconds=120 ;; esac
 
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
-	else
-		response=$(printf '%s' "$prompt" | MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" 2>/dev/null) || response=""
-	fi
+	local prompt_file
+	prompt_file=$(mktemp -t librarian-judge.XXXXXX 2>/dev/null) || prompt_file="/tmp/librarian-judge.$$"
+	printf '%s' "$prompt" > "$prompt_file"
+
+	# The shared wrapper runs this session's claude (ONL-330) and records the
+	# call's tokens (ONL-375). Its settings keep hooks and auto-memory off;
+	# tribunal's enablement is merged into them, since an empty
+	# --setting-sources drops the user's enabledPlugins and --agent then
+	# can't find the judge.
+	response=$(onlooker_llm_call librarian lesson_judge "$model" "$timeout_seconds" "$prompt_file" \
+		--agent "$agent" --max-turns "$_LIBRARIAN_LESSON_JUDGE_MAX_TURNS" \
+		--settings-extra '{"enabledPlugins":{"tribunal@onlooker-community":true}}' \
+		--emit librarian_llm_emit 2>/dev/null) || response=""
+	rm -f "$prompt_file"
 
 	# Reuse the transform's prose-tolerant extractor: a judge that wrapped its
 	# JSON in a sentence is a formatting slip, not a refusal.

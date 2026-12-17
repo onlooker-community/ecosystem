@@ -395,7 +395,7 @@ else
   printf '%s' 'not json at all'
 fi
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   export PATH="${STUB_BIN}:${PATH}"
 
   # Register the repo so Observe resolves vite and vitest from a lockfile at
@@ -484,7 +484,7 @@ _seed() {
 cat >/dev/null
 printf ''
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   art=$(_seed "01KZ45MKAM734ZS7JK24D2DK0R" "Vitest 4.1.9 / Vite 5.x" "module-runner missing in 5.4.21")
   run librarian_lesson_transform_one "$PROJECT_KEY" "$art"
   [ "$output" = "unavailable" ]
@@ -515,7 +515,7 @@ STUB
 cat >/dev/null
 printf '%s' '{"eligible":false,"reason":"model_made_this_up"}'
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   art=$(_seed "01KZ45MKAM734ZS7JK24D2DK0R" "Vitest 4.1.9 / Vite 5.x" "module-runner missing in 5.4.21")
   run librarian_lesson_transform_one "$PROJECT_KEY" "$art"
   [ "$status" -eq 0 ]
@@ -574,7 +574,7 @@ STUB
 cat >/dev/null
 printf '%s' 'Here is the JSON you requested: {"claim":"Vitest 4 cannot import vite/module-runner on Vite 5","rationale":"vite/module-runner ships in Vite 6; Vitest 4 assumes it exists.","evidence":{"resolution":"Pin vitest to 3.x until Vite 6 lands."},"applies_to":{"stack":["vite","vitest"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}} Hope that helps!'
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   art=$(_seed "01KZ45MKAM734ZS7JK24D2DK0R" "Vitest 4.1.9 / Vite 5.x mismatch" \
     "Vitest 4.1.9 imports vite/module-runner which is absent in Vite 5.4.21.")
   run librarian_lesson_transform_one "$PROJECT_KEY" "$art"
@@ -626,7 +626,7 @@ STUB
 cat >/dev/null
 printf '%s' 'The artifact uses ${v:-N} under set -u. {"claim":"Vitest 4 cannot import vite/module-runner on Vite 5","rationale":"vite/module-runner ships in Vite 6; Vitest 4 assumes it exists.","evidence":{"resolution":"Pin vitest to 3.x until Vite 6 lands."},"applies_to":{"stack":["vite","vitest"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   art=$(_seed "01KZ45MKAM734ZS7JK24D2DK0R" "Vitest 4.1.9 / Vite 5.x mismatch" \
     "Vitest 4.1.9 imports vite/module-runner which is absent in Vite 5.4.21.")
   run librarian_lesson_transform_one "$PROJECT_KEY" "$art"
@@ -698,7 +698,7 @@ cat >/dev/null
 printf '%s' 'not json, just prose. '
 printf '%*s' 40000 '' | tr ' ' 'x'
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   art=$(_seed "01KZ45MKAM734ZS7JK24D2DK0R" "Vitest 4.1.9 / Vite 5.x mismatch" \
     "Vitest 4.1.9 imports vite/module-runner which is absent in Vite 5.4.21.")
 

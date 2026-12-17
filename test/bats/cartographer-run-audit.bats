@@ -65,6 +65,7 @@ echo call >> "$CLAUDE_CALL_LOG"
 printf '[]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -294,6 +295,7 @@ echo call >> "$CLAUDE_CALL_LOG"
 printf '[{"severity":"warning","file_a":"CLAUDE.md","excerpt_a":"Always prefer tabs.","description":"typeless"}]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	run _run_audit
 	[ "$status" -eq 0 ] || return 1
@@ -316,6 +318,7 @@ echo call >> "$CLAUDE_CALL_LOG"
 printf '[{"severity":"warning","file_a":"CLAUDE.md","excerpt_a":"Always prefer tabs.","description":"typeless"}]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 }
 
 @test "a finding with no type is never written to findings/" {

@@ -161,6 +161,7 @@ _stub_claude() {
 	mkdir -p "$bin"
 	printf '#!/usr/bin/env bash\ncat >/dev/null\n%s\n' "$1" > "${bin}/claude"
 	chmod +x "${bin}/claude"
+	stub_claude_json "${bin}/claude"
 	PATH="${bin}:${PATH}"
 }
 

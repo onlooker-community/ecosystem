@@ -30,6 +30,12 @@
 # `claude` is whatever PATH finds; on the dogfood machine that name is an
 # account picker in a shell and ~/.claude is logged out. Each site runs
 # "$claude_bin" (or "$CLAUDE_BIN"), set from CLAUDE_CODE_EXECPATH.
+#
+# Since ONL-375 there is one site: scripts/lib/onlooker-llm.sh, vendored into
+# each plugin that calls a model. Every check below still reads every
+# vendored copy, and the canonical one too. The last two tests keep it one
+# site: no plugin may build its own `claude -p`, and every purpose a call
+# site names must be one the schema registers.
 
 setup() {
 	source "${BATS_TEST_DIRNAME}/../helpers/setup.bash"
@@ -38,15 +44,18 @@ setup() {
 # How a site names the binary: the resolved variable, or a bare `claude`.
 _CLAUDE_CMD='(\bclaude|"\$\{?(claude_bin|CLAUDE_BIN)\}?")'
 
-# Prints file:line for every line under plugins/*/scripts that starts a
-# `claude -p` invocation or a `-p` argument array. Comments, and messages that
-# only mention `claude -p`, are excluded.
+# Prints file:line for every line under plugins/*/scripts, or in the canonical
+# wrapper, that starts a `claude -p` invocation or a `-p` argument array.
+# Comments, and messages that only mention `claude -p`, are excluded.
 _nested_claude_sites() {
 	grep -rnE --include='*.sh' \
 		"(${_CLAUDE_CMD} -p\\b|=\\( *-p\\b)" \
-		"${REPO_ROOT}"/plugins/*/scripts \
+		"${REPO_ROOT}"/plugins/*/scripts "${REPO_ROOT}/scripts/lib/onlooker-llm.sh" \
 		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
 }
+
+# The plugins that call a model, all through the wrapper.
+_MODEL_PLUGINS="archivist assayer cartographer compass counsel echo librarian scribe tribunal warden"
 
 # Prints each call site joined with the line after it, where a wrapped argument
 # array continues.
@@ -65,17 +74,27 @@ _nested_claude_site_args() {
 _nested_claude_invocations() {
 	grep -rnE --include='*.sh' \
 		"${_CLAUDE_CMD} (\"\\\$\\{|-p\\b)" \
-		"${REPO_ROOT}"/plugins/*/scripts \
+		"${REPO_ROOT}"/plugins/*/scripts "${REPO_ROOT}/scripts/lib/onlooker-llm.sh" \
 		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|printf |echo )'
 }
 
 @test "the guard finds the call sites it is meant to cover" {
-	# A guard that matches nothing passes vacuously. Every plugin that shells
-	# out to claude today has to show up.
+	# A guard that matches nothing passes vacuously. Every plugin that calls a
+	# model vendors the wrapper, whose argument array the guard finds, and
+	# calls it.
+	local sites plugin
 	sites=$(_nested_claude_sites)
-	for plugin in archivist assayer cartographer compass counsel librarian scribe tribunal; do
-		printf '%s\n' "$sites" | grep -q "/plugins/${plugin}/" || {
-			printf 'no claude -p call site found in %s\n' "$plugin" >&2
+	printf '%s\n' "$sites" | grep -q "/scripts/lib/onlooker-llm.sh:" || {
+		printf 'no claude -p call site found in the canonical wrapper\n' >&2
+		return 1
+	}
+	for plugin in $_MODEL_PLUGINS; do
+		printf '%s\n' "$sites" | grep -q "/plugins/${plugin}/scripts/lib/onlooker-llm.sh:" || {
+			printf 'no vendored wrapper in %s\n' "$plugin" >&2
+			return 1
+		}
+		grep -rqE '(^|[[:space:]=(])onlooker_llm_call ' "${REPO_ROOT}/plugins/${plugin}/scripts" || {
+			printf '%s vendors the wrapper but never calls it\n' "$plugin" >&2
 			return 1
 		}
 	done
@@ -141,6 +160,56 @@ _nested_claude_invocations() {
 		printf 'runs claude without reading CLAUDE_CODE_EXECPATH:\n%s' "$missing" >&2
 		return 1
 	fi
+}
+
+@test "no plugin builds its own claude -p outside the shared wrapper" {
+	# ONL-375. A call site of its own reports no tokens, so its spend is
+	# invisible again, which is the defect the wrapper exists to close.
+	local outside
+	outside=$(_nested_claude_sites | grep -v '/scripts/lib/onlooker-llm.sh:' || true)
+	if [[ -n "$outside" ]]; then
+		printf 'claude -p built outside onlooker-llm.sh; call onlooker_llm_call instead:\n%s\n' "$outside" >&2
+		return 1
+	fi
+}
+
+# Every literal purpose a call site passes: onlooker_llm_call's second
+# argument, and the purpose cartographer hands its one helper.
+_call_site_purposes() {
+	{
+		grep -rhE 'onlooker_llm_call [a-z]+ [a-z_]+' "${REPO_ROOT}"/plugins/*/scripts \
+			| grep -vE '^[[:space:]]*#' \
+			| grep -oE 'onlooker_llm_call [a-z]+ [a-z_]+' | awk '{print $3}'
+		grep -rhoE '_cartographer_run_cli "\$full_prompt" "\$model" "\$timeout_s" [a-z_]+' \
+			"${REPO_ROOT}/plugins/cartographer/scripts" | awk '{print $NF}'
+	} | sort -u
+}
+
+@test "every purpose a call site names is the schema's purpose enum, and the reverse" {
+	local schema_file="${REPO_ROOT}/node_modules/@onlooker-community/schema/schemas/payload/plugins-ops.json"
+	[ -f "$schema_file" ] || skip "@onlooker-community/schema is not installed"
+	jq -e '."$defs"["onlooker.llm.completed"]' "$schema_file" >/dev/null 2>&1 \
+		|| skip "the installed @onlooker-community/schema predates onlooker.llm.* (ONL-375)"
+
+	local registered used
+	registered=$(jq -r '."$defs"["onlooker.llm.completed"].properties.purpose.enum[]' "$schema_file" | sort -u)
+	used=$(_call_site_purposes)
+	[ -n "$used" ] || { echo "found no call-site purposes"; return 1; }
+	[ "$used" = "$registered" ] || {
+		diff <(printf '%s\n' "$registered") <(printf '%s\n' "$used") >&2
+		return 1
+	}
+}
+
+@test "call sites name every purpose the ONL-375 design lists" {
+	# Runs until the schema test above can: the same set, written here, so a
+	# call site that loses its purpose is caught before the schema ships.
+	local expected
+	expected=$(printf '%s\n' transcript_extract claim_extract contradiction_scan \
+		stale_ref_scan scope_collision_scan intent_eval brief_synthesis \
+		memory_classify lesson_transform lesson_judge intent_document stop_judge \
+		injection_eval judge_spread_measure pairwise_measure | sort -u)
+	[ "$(_call_site_purposes)" = "$expected" ]
 }
 
 @test "no plugin checks for a bare claude before running the session binary" {

@@ -39,6 +39,7 @@ cat >/dev/null
 printf '[]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	source "${PLUGIN_ROOT}/scripts/lib/cartographer-lock.sh"
@@ -62,6 +63,7 @@ cat >/dev/null
 exit 3
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	_run_audit || true
 	[ ! -d "${LOCK_FILE}.d" ]
 }

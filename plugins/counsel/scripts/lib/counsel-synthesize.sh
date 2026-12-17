@@ -16,6 +16,11 @@
 #         "watch":           [string]
 #       }
 
+# Every call goes through the shared wrapper (ONL-375). Sourced from beside
+# this file, so a test or hook that sources the synthesizer gets it too.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 _COUNSEL_SYNTHESIS_PROMPT='You are an engineering coach analyzing an AI agent observability log from the onlooker ecosystem. Your job is to synthesize patterns, surface improvement opportunities, and highlight what is working well.
 
 You are given two sections, and they are not interchangeable:
@@ -72,18 +77,11 @@ counsel_synthesize() {
 
 	[[ -z "$events_text" ]] && return 1
 
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-
-	if ! command -v "$claude_bin" >/dev/null 2>&1; then
-		printf 'counsel_synthesize: claude CLI not found\n' >&2
-		return 1
-	fi
-
 	local prompt_file
 	prompt_file=$(mktemp -t counsel-synth.XXXXXX 2>/dev/null) || prompt_file="/tmp/counsel-synth.$$"
-	trap 'rm -f "$prompt_file"' RETURN
+	# Removed right after the call, not by a RETURN trap. Under functrace
+	# (`set -T`, which bats sets) that trap fires as each function the wrapper
+	# calls returns, and deletes the prompt before claude reads it.
 
 	{
 		printf '%s' "$_COUNSEL_SYNTHESIS_PROMPT"
@@ -92,24 +90,19 @@ counsel_synthesize() {
 		printf '</event_log>\n'
 	} > "$prompt_file"
 
-	# NOTE: `claude -p` does not accept --max-tokens (it errors with "unknown
-	# option") and has no temperature flag, so we pass neither. Output length is
-	# governed by the model/prompt; the synthesis prompt asks for terse JSON.
-	#
-	# The prompt has to be the whole input (ONL-255): no CLAUDE.md, MEMORY.md,
-	# MCP servers or inherited thinking budget.
-	local claude_args=(-p --max-turns 1 --model "$model" --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
+	# Through the shared wrapper (ONL-375): this session's claude (ONL-330),
+	# the prompt as the whole input (ONL-255), and the call's tokens recorded.
+	# `claude -p` has no --max-tokens or temperature flag, so neither is
+	# passed; the synthesis prompt asks for terse JSON.
+	local response="" rc=0
+	response=$(onlooker_llm_call counsel brief_synthesis "$model" "$timeout_s" "$prompt_file" \
+		--emit counsel_emit_event 2>/dev/null) || rc=$?
+	rm -f "$prompt_file"
 
-	local response=""
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_s" "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	else
-		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${claude_args[@]}" < "$prompt_file" 2>/dev/null) || response=""
+	if [[ "$rc" -eq 2 ]]; then
+		printf 'counsel_synthesize: claude CLI not found\n' >&2
+		return 1
 	fi
-
 	[[ -z "$response" ]] && return 1
 
 	# Strip markdown fences if present.

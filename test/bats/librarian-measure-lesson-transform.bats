@@ -112,7 +112,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Assert the side effect in the log."},"applies_to":{"stack":["bats"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -137,7 +137,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Pin vitest to 3.x."},"applies_to":{"stack":["vite"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -150,7 +150,7 @@ STUB
 	mkdir -p "$STUB_BIN"
 	printf '#!/usr/bin/env bash\ntouch "%s/CALLED"\n' "$BATS_TEST_TMPDIR" \
 		> "${STUB_BIN}/claude"
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	run "$HARNESS" --dry-run --samples 2 --project-key "$PROJECT_KEY" \
@@ -359,7 +359,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Pin vitest to 3.x."},"applies_to":{"stack":["vite"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 	_register_repo vite 5.4.21
 	_seed_artifact A1 5
@@ -437,7 +437,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Pin vitest to 3.x."},"applies_to":{"stack":["vite"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 	_seed_artifact A1 5
 
@@ -507,7 +507,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Pin vitest to 3.x."},"applies_to":{"stack":["vite"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 	_register_repo vite 5.4.21
 
@@ -536,7 +536,7 @@ else
 	printf '%s' '{"claim":"c","rationale":"r","evidence":{"resolution":"Pin vitest to 3.x."},"applies_to":{"stack":["vite","zzz-no-such-tool"],"topics":["testing"],"file_patterns":[],"task_kinds":[]}}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 	_register_repo vite 5.4.21
 	_seed_artifact A1 5

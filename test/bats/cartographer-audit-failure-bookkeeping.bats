@@ -39,6 +39,7 @@ printf "error: unknown option '--max-tokens'\n" >&2
 exit 1
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -93,6 +94,7 @@ fi
 printf '[]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 }
 
 # Distinctive to the stale_ref prompt. relate and scope_collision do not carry

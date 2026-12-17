@@ -254,7 +254,7 @@ _seed_observed() {
 	stub="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$stub"
 	printf '#!/usr/bin/env bash\necho "MODEL WAS INVOKED" >&2\nexit 42\n' > "${stub}/claude"
-	chmod +x "${stub}/claude"
+	chmod +x "${stub}/claude"; stub_claude_json "${stub}/claude"
 	PATH="${stub}:${PATH}"
 
 	id=$(_seed_observed)
@@ -755,7 +755,7 @@ _set_status() {
 	stub="${BATS_TEST_TMPDIR}/bin"
 	mkdir -p "$stub"
 	printf '#!/usr/bin/env bash\necho "MODEL WAS INVOKED" >&2\nexit 42\n' > "${stub}/claude"
-	chmod +x "${stub}/claude"
+	chmod +x "${stub}/claude"; stub_claude_json "${stub}/claude"
 	PATH="${stub}:${PATH}"
 
 	id=$(_seed_pending)

@@ -77,6 +77,7 @@ printf 'x\n' >> "${CLAUDE_CALLED}"
 printf '%s' '{"summary":"s","problem":"p","decisions":[],"tradeoffs":[],"constraints":[],"out_of_scope":[]}'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 }
 
 _append_user_turn() {
@@ -261,6 +262,7 @@ printf 'stub-claude: deliberate failure\n' >&2
 exit 1
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	_run_hook sess-fail >/dev/null
 	local waited=0
@@ -445,6 +447,7 @@ printf '%s' '{"summary":"s","problem":"p",
 STUB
 	sed -i.bak "s|CLAUDE_CALLED_PATH|${CLAUDE_CALLED}|" "${STUB_BIN}/claude"
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	_run_hook sess-doc >/dev/null
 	_wait_for_event "scribe.distill.complete" 1 || {
