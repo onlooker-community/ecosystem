@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.3...librarian-v0.35.0) (2026-12-17)
+
+
+### Features
+
+* record the tokens of every plugin model call :abacus: ([#703](https://github.com/onlooker-community/ecosystem/issues/703)) ([3c0516b](https://github.com/onlooker-community/ecosystem/commit/3c0516b5470f6438fd8c840f8a3e9d0d6ed61fc4))
+
 ## [0.34.3](https://github.com/onlooker-community/ecosystem/compare/librarian-v0.34.2...librarian-v0.34.3) (2026-12-15)
 
 
