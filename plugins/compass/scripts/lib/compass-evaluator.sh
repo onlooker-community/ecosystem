@@ -20,6 +20,11 @@
 #   1  fail (block)
 #   2  error (respects error_policy)
 
+# Every call goes through the shared wrapper (ONL-375). Sourced from beside
+# this file, so a test or hook that sources the evaluator gets it too.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 _COMPASS_EVAL_PROMPT_NO_PRIOR='You are evaluating whether a pending write operation has sufficient intent clarity.
 
 RULES:
@@ -124,66 +129,35 @@ _compass_run_single_eval() {
 	local output_file="$4"
 	local run_dir="${5:-.}"
 
-	# Run the claude that is running this session, not whatever `claude` PATH
-	# finds: on the dogfood machine that name is an account picker in a shell,
-	# and the default account is logged out (ONL-330). CLAUDE_CONFIG_DIR, the
-	# account, is inherited.
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-
-	if ! command -v "$claude_bin" >/dev/null 2>&1; then
-		printf '{"error":"claude_cli_missing","detail":"claude CLI not found"}' > "$output_file"
-		return 1
-	fi
-
 	local prompt_file
 	prompt_file=$(mktemp -t compass-prompt.XXXXXX 2>/dev/null) || prompt_file="/tmp/compass-prompt.$$.${RANDOM}"
 	printf '%s' "$prompt" > "$prompt_file"
 
-	# The prompt has to be the whole input, and the answer has to come back
-	# inside the time limit (ONL-310). The hook inherits the session's
-	# environment, and a user who exports MAX_THINKING_TOKENS made every sample
-	# think for 600-1,000 tokens: 11-17s against an 8s limit, so for a month no
-	# evaluation completed. The nested session also re-reads that variable from
-	# the user's settings, so turning it off takes both MAX_THINKING_TOKENS=0
-	# and an empty --setting-sources, which also drops both CLAUDE.md files
-	# (librarian's classifier, ONL-253). autoMemoryEnabled keeps out MEMORY.md,
-	# and an empty MCP config skips starting the user's servers. Measured: five
-	# parallel samples in 2.0-3.3s, from 11-17s.
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-	[[ -n "$model" ]] && args+=(--model "$model")
-
+	# The shared wrapper runs this session's claude (ONL-330) with the prompt
+	# as its whole input and thinking off. Both matter here: a user's exported
+	# MAX_THINKING_TOKENS made every sample think for 11-17s against an 8s
+	# limit, so for a month no evaluation completed (ONL-310). It also records
+	# each sample's tokens (ONL-375).
+	#
 	# Keep a failed call's reason. It used to go to /dev/null, so the block
-	# could only say the evaluator failed. Logged out, the CLI prints "Not
-	# logged in · Please run /login" on stdout and exits 1, so a failure reads
-	# stderr first and then its own output.
+	# could only say the evaluator failed. The wrapper prints it as one line:
+	# "timed out after Ns", or what the CLI said, such as "Not logged in".
 	local err_file="${output_file}.err"
 	local response="" rc=0
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(cd "$run_dir" && COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 timeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(cd "$run_dir" && COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 gtimeout "$timeout_secs" "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
-	else
-		response=$(cd "$run_dir" && COMPASS_NESTED=1 MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" <"$prompt_file" 2>"$err_file") || rc=$?
-	fi
-	local failed_output=""
-	if [[ "$rc" -ne 0 ]]; then
-		failed_output="$response"
-		response=""
-	fi
-
+	response=$(COMPASS_NESTED=1 onlooker_llm_call compass intent_eval "$model" "$timeout_secs" "$prompt_file" \
+		--cwd "$run_dir" --emit compass_emit_event 2>"$err_file") || rc=$?
 	rm -f "$prompt_file" 2>/dev/null || true
 
-	if [[ -z "$response" ]]; then
+	if [[ "$rc" -eq 2 ]]; then
+		printf '{"error":"claude_cli_missing","detail":"claude CLI not found"}' > "$output_file"
+		rm -f "$err_file" 2>/dev/null || true
+		return 1
+	fi
+
+	if [[ "$rc" -ne 0 || -z "$response" ]]; then
 		local detail
-		if [[ "$rc" -eq 124 ]]; then
-			detail="timed out after ${timeout_secs}s"
-		else
-			detail=$( { cat "$err_file" 2>/dev/null; printf '%s\n' "$failed_output"; } \
-				| grep -m1 -v '^[[:space:]]*$' | cut -c1-200)
-			[[ -n "$detail" ]] || detail="no output (exit ${rc})"
-		fi
+		detail=$(head -n 1 "$err_file" 2>/dev/null) || detail=""
+		[[ -n "$detail" ]] || detail="no output (exit ${rc})"
 		jq -cn --arg d "$detail" '{error:"empty_response", detail:$d}' > "$output_file" 2>/dev/null \
 			|| printf '{"error":"empty_response"}' > "$output_file"
 		rm -f "$err_file" 2>/dev/null || true

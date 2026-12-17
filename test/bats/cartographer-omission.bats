@@ -141,6 +141,7 @@ _run_audit() {
   mkdir -p "$stub"
   printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "[]"\n' > "${stub}/claude"
   chmod +x "${stub}/claude"
+  stub_claude_json "${stub}/claude"
 
   PATH="${stub}:${PATH}" \
   CARTOGRAPHER_DIR="${BATS_TEST_TMPDIR}/state" \

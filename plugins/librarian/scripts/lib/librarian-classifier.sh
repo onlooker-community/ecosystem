@@ -30,6 +30,11 @@
 # that never returns, not a budget.
 _LIBRARIAN_CLASSIFIER_TIMEOUT_SECONDS=120
 
+# Every call goes through the shared wrapper (ONL-375). Sourced from beside
+# this file, so the worker and the tests that source the classifier get it.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 # Let config override it, so the bound can be tuned without editing the lib.
 # Read at call time rather than source time: the accessor needs
 # librarian_config_load to have run, and this file is sourced before that.
@@ -137,10 +142,6 @@ librarian_classifier_call() {
 	local model="${2:-}"
 	local memory_index="${3:-}"
 
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-	command -v "$claude_bin" >/dev/null 2>&1 || return 0
 	[[ -z "$artifact" ]] && return 0
 
 	local prompt_file
@@ -160,31 +161,16 @@ librarian_classifier_call() {
 	# directory, so it also loaded that repo's CLAUDE.md, the user's global
 	# CLAUDE.md and the project's auto-memory MEMORY.md, uncapped. A kept
 	# proposal re-run that way found its own memory and called itself a
-	# duplicate. An empty --setting-sources drops both CLAUDE.md files but not
-	# auto-memory, which autoMemoryEnabled turns off. --bare would cover both,
-	# but it only authenticates with ANTHROPIC_API_KEY. The empty MCP config
-	# skips the user's servers, and MAX_THINKING_TOKENS=0 below drops the
-	# thinking budget the hook inherits (ONL-255).
-	local args=(-p --max-turns 1 --setting-sources '' --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--strict-mcp-config --mcp-config '{"mcpServers":{}}')
-	[[ -n "$model" ]] && args+=(--model "$model")
-
+	# duplicate. The shared wrapper passes the flags that keep all of that out,
+	# runs this session's claude (ONL-330) -- through `command`, so a shell
+	# function named claude, such as an account picker, can't shadow it -- and
+	# records the call's tokens (ONL-375).
 	local bound
 	bound=$(_librarian_classifier_timeout)
 
-	# In any shell where an account-picker function named `claude` is defined,
-	# calling it as a command runs the FUNCTION -- which on this machine prints
-	# "pick an account" and returns 1, so the classifier failed silently on every
-	# call. $claude_bin is a path when Claude Code names one, and `command`
-	# keeps the fallback off any function of that name.
 	local response=""
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$bound" "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$bound" "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	else
-		response=$(MAX_THINKING_TOKENS=0 command "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	fi
+	response=$(onlooker_llm_call librarian memory_classify "$model" "$bound" "$prompt_file" \
+		--emit librarian_llm_emit 2>/dev/null) || response=""
 
 	rm -f "$prompt_file"
 

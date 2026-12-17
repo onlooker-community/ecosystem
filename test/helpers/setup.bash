@@ -158,3 +158,44 @@ await_events() {
   echo "await_events: wanted ${want} ${type}, saw ${n:-0} after ${timeout_s}s" >&2
   return 1
 }
+
+# Make a `claude` stub that prints plain text answer the way the real CLI does
+# under --output-format json, which every plugin call now passes through
+# onlooker_llm_call (ONL-375).
+#
+# The text stub keeps its own logic: it moves to <stub>.text, and <stub> runs
+# it with the same arguments and stdin, then wraps what it printed in a result
+# object -- is_error when it exited non-zero, and its exit code kept. Called
+# without --output-format json, the wrapper passes the text through unchanged.
+# Token counts are zero; a test about tokens writes its own JSON instead.
+#
+# Usage: stub_claude_json <stub_path>
+stub_claude_json() {
+  local stub="$1"
+  [ -f "$stub" ] || { echo "stub_claude_json: no stub at ${stub}" >&2; return 1; }
+  mv "$stub" "${stub}.text"
+  cat > "$stub" <<'WRAP'
+#!/usr/bin/env bash
+json=0 prev=""
+for arg in "$@"; do
+  [ "$prev" = "--output-format" ] && [ "$arg" = "json" ] && json=1
+  prev="$arg"
+done
+out=$("${BASH_SOURCE[0]}.text" "$@")
+rc=$?
+if [ "$json" -eq 0 ]; then
+  printf '%s' "$out"
+  exit "$rc"
+fi
+jq -cn --arg r "$out" --argjson rc "$rc" '{
+  type: "result", subtype: "success", is_error: ($rc != 0), num_turns: 1,
+  result: $r,
+  usage: {input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+          output_tokens: 0,
+          cache_creation: {ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0}},
+  modelUsage: {}
+}'
+exit "$rc"
+WRAP
+  chmod +x "$stub" "${stub}.text"
+}

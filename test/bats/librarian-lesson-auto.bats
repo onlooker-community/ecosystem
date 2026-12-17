@@ -168,7 +168,7 @@ case "$agent" in
   *) printf '%s' 'The failure is a property of the exec boundary, not of any release.' ;;
 esac
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -210,7 +210,7 @@ _jury_stub_self_reports_standard_for_both() {
 cat >/dev/null
 printf '%s' '{"score":0.93,"passed":true,"judge_type":"standard","feedback_summary":"ok","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.85,"disclosure":0.97}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -253,7 +253,7 @@ printf '%s\n' '```json'
 printf '%s\n' '{"score":0.93,"passed":true,"judge_type":"standard","feedback_summary":"ok","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.85,"disclosure":0.97}}'
 printf '%s\n' '```'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -513,7 +513,7 @@ STUB
 cat > "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.95}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
@@ -548,7 +548,7 @@ STUB
 cat > "${BATS_TEST_TMPDIR}/dispatched-prompt.txt"
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9,"scope_accuracy":0.9,"generality":0.9,"disclosure":0.95}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	librarian_lesson_auto_judge_one "$PROJECT_KEY" "$id" >/dev/null
@@ -587,7 +587,7 @@ printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/dispatch-args.txt"
 cat > /dev/null
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	run _librarian_lesson_auto_judge tribunal-judge-standard "a prompt" "a-model"
@@ -612,7 +612,7 @@ printf '%s\n' "$*" >> "${BATS_TEST_TMPDIR}/dispatch-args.txt"
 cat > /dev/null
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"f","criterion_scores":{"grounding":0.9}}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	run _librarian_lesson_auto_judge tribunal-judge-adversarial "a prompt" "pinned-model"

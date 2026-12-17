@@ -20,7 +20,13 @@
 # Each function prints a JSON array of finding objects on stdout:
 #   [{type, severity, file_a, excerpt_a, file_b, excerpt_b, description, suggested_fix}]
 
-_CARTOGRAPHER_TIMEOUT_CMD=$(command -v gtimeout 2>/dev/null || command -v timeout 2>/dev/null || printf 'timeout')
+# Every call goes through the shared wrapper (ONL-375), and reports through
+# cartographer's emitter. Both are sourced from beside this file: run-audit.sh
+# runs each analyzer in a fresh `bash -c` that sources only this one.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+# shellcheck source=./cartographer-events.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cartographer-events.sh"
 
 _cartographer_read_files_for_prompt() {
 	local files_json="$1"
@@ -49,24 +55,23 @@ _cartographer_read_files_for_prompt() {
 #
 # The prompt has to be the whole input (ONL-255). The prompt already carries the
 # instruction files under audit, so the nested session must not load its own
-# CLAUDE.md, MEMORY.md, MCP servers or the user's thinking budget on top.
+# CLAUDE.md, MEMORY.md, MCP servers or the user's thinking budget on top. The
+# shared wrapper sees to that, runs this session's claude (ONL-330), and
+# records the call's tokens under <purpose> (ONL-375).
+#
+# Usage: _cartographer_run_cli <prompt> <model> <timeout_s> <purpose>
 _cartographer_run_cli() {
-	local prompt="$1" model="$2" timeout_s="$3"
+	local prompt="$1" model="$2" timeout_s="$3" purpose="$4"
 
-	local cli_err
+	local prompt_file cli_err
+	prompt_file=$(mktemp -t cartographer-prompt.XXXXXX 2>/dev/null) || prompt_file="/tmp/cartographer-prompt.$$"
 	cli_err=$(mktemp -t cartographer-cli-err.XXXXXX 2>/dev/null) || cli_err="/tmp/cartographer-cli-err.$$"
-
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
+	printf '%s' "$prompt" > "$prompt_file"
 
 	local response cli_status=0
-	response=$(printf '%s' "$prompt" \
-		| MAX_THINKING_TOKENS=0 $_CARTOGRAPHER_TIMEOUT_CMD "$timeout_s" "$claude_bin" -p --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}' \
-			--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-			--max-turns 1 \
-			--model "$model" \
-			2>"$cli_err") || cli_status=$?
+	response=$(onlooker_llm_call cartographer "$purpose" "$model" "$timeout_s" "$prompt_file" \
+		--emit cartographer_emit_event 2>"$cli_err") || cli_status=$?
+	rm -f "$prompt_file"
 
 	if [[ "$cli_status" -ne 0 ]]; then
 		printf 'cartographer: claude -p failed (exit %s)\n' "$cli_status" >&2
@@ -118,7 +123,7 @@ PROMPT
 ${corpus}"
 
 	local response
-	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s") \
+	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s" contradiction_scan) \
 		|| { printf '[]'; return 1; }
 
 	printf '%s' "$response" | python3 -c "
@@ -200,7 +205,7 @@ ${candidates}
 </CANDIDATES>"
 
 	local response
-	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s") \
+	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s" stale_ref_scan) \
 		|| { printf '[]'; return 1; }
 
 	printf '%s' "$response" | python3 -c "
@@ -270,7 +275,7 @@ ${project_files}
 </PROJECT FILES>"
 
 	local response
-	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s") \
+	response=$(_cartographer_run_cli "$full_prompt" "$model" "$timeout_s" scope_collision_scan) \
 		|| { printf '[]'; return 1; }
 
 	printf '%s' "$response" | python3 -c "

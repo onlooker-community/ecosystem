@@ -124,6 +124,7 @@ _stale_lock_setup() {
 	mkdir -p "$STUB_BIN"
 	printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf %s "[]"\n' >"${STUB_BIN}/claude"
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 

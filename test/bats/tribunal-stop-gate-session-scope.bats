@@ -60,7 +60,7 @@ printf 'invoked\n' >> "${CLAUDE_MARKER}"
 cat > "${CLAUDE_PROMPT}"
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"ok","confidence":0.9}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	AUTHOR="sess-author"

@@ -52,7 +52,7 @@ setup() {
 printf 'invoked\n' >> "${CLAUDE_MARKER}"
 printf '%s' '{"score":0.9,"passed":true,"judge_type":"standard","feedback_summary":"ok","confidence":0.9}'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -199,7 +199,7 @@ STUB
 printf 'invoked\n' >> "${CLAUDE_MARKER}"
 printf '%s' 'I have thoughts but no verdict object.'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	_run_hook
 	[ "$status" -eq 0 ] || return 1
 	[ -f "$CLAUDE_MARKER" ] || return 1

@@ -228,6 +228,7 @@ _stub_claude() {
 		STUB
 	fi
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 }
 
 @test "a non-numeric evaluator.n does not kill the evaluator" {

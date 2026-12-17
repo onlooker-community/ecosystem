@@ -50,7 +50,7 @@ setup() {
 cat >/dev/null
 printf '%s' '{"type":null,"title":"","body":"","confidence":0.2}'
 STUB
-  chmod +x "${STUB_BIN}/claude"
+  chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
   export PATH="${STUB_BIN}:${PATH}"
 
   # ecosystem-449.72 made the hook spawn a detached classify worker. These

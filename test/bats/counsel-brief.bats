@@ -48,6 +48,7 @@ cat <<'JSON'
 JSON
 STUB
   chmod +x "${STUB_BIN}/claude"
+  stub_claude_json "${STUB_BIN}/claude"
   export PATH="${STUB_BIN}:${PATH}"
 
   # Event log with comfortably more than min_events records in-window.

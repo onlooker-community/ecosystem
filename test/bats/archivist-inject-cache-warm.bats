@@ -101,6 +101,7 @@ cat >/dev/null
 printf '%s' '{"decisions":[{"summary":"a decision worth keeping","detail":"why","files":[]}],"dead_ends":[],"open_questions":[]}'
 STUB
 	chmod +x "${stub}/claude"
+	stub_claude_json "${stub}/claude"
 	printf '%s\n' '{"type":"user","message":{"role":"user","content":"do the work"}}' >"$transcript"
 	jq -n --arg cwd "$REPO" --arg tp "$transcript" \
 		'{cwd: $cwd, session_id: "sess-warm", transcript_path: $tp, trigger: "auto"}' \

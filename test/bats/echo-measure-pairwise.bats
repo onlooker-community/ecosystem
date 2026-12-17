@@ -48,7 +48,7 @@ else
 	printf '{"verdict":"worse","confidence":0.8,"reason":"a"}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 	export PROMPT_LOG CALL_LOG
 }
@@ -205,7 +205,7 @@ case "$n" in
 		;;
 esac
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run "$HARNESS" --repeats 2 --out "$OUT_DIR" \
 		"${SUBJECT_DIR}/one.md" "${SUBJECT_DIR}/two.md"
@@ -238,7 +238,7 @@ STUB
 cat >/dev/null
 printf 'not json at all'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run "$HARNESS" --repeats 2 --out "$OUT_DIR" \
 		"${SUBJECT_DIR}/one.md" "${SUBJECT_DIR}/two.md"

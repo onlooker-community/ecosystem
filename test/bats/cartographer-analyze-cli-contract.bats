@@ -51,6 +51,7 @@ cat >/dev/null
 printf '%s' '[{"type":"contradiction","severity":"warning","file_a":"a","excerpt_a":"x","file_b":"b","excerpt_b":"y","description":"d","suggested_fix":"f"}]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 
 	source "${PLUGIN_ROOT}/scripts/lib/cartographer-analyze.sh"
@@ -99,6 +100,7 @@ printf "error: unknown option '--some-future-flag'\n" >&2
 exit 1
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10
 	[ "$status" -eq 1 ] || return 1
@@ -113,6 +115,7 @@ printf 'NOISY-DEPRECATION-WARNING\n' >&2
 printf '%s' '[]'
 STUB
 	chmod +x "${STUB_BIN}/claude"
+	stub_claude_json "${STUB_BIN}/claude"
 
 	run cartographer_analyze_contradiction "$PROJECT_FILES" "m" 10
 	[ "$status" -eq 0 ] || return 1

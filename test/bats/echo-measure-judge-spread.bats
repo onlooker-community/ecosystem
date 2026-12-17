@@ -47,7 +47,7 @@ case \$(( n % 4 )) in
 esac
 printf '{"score":%s,"passed":true,"confidence":0.9,"feedback":"stub"}' "\$s"
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	export PATH="${STUB_BIN}:${PATH}"
 }
 
@@ -116,7 +116,7 @@ _calls() {
 cat >/dev/null
 printf 'not json at all'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 	run "$HARNESS" --samples 4 --out "$OUT_DIR" "${SUBJECT_DIR}/one.md"
 	[ "$status" -ne 0 ] || return 1
 	[[ "$output" == *"no usable"* ]]
@@ -142,7 +142,7 @@ else
 	printf '{"score":0.80,"passed":true,"confidence":0.9,"feedback":"stub"}'
 fi
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run "$HARNESS" --samples 6 --out "$OUT_DIR" "${SUBJECT_DIR}/one.md"
 	[ "$status" -eq 0 ] || return 1
@@ -160,7 +160,7 @@ cat >/dev/null
 printf 'call\n' >> "${CALL_LOG}"
 printf 'garbage'
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	run "$HARNESS" --samples 5 --out "$OUT_DIR" "${SUBJECT_DIR}/one.md"
 	[ "$status" -ne 0 ] || return 1

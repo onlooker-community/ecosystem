@@ -32,7 +32,7 @@ case "${STUB_VERDICT:-injection}" in
 	logged_out) printf '%s\n' 'Not logged in · Please run /login'; exit 1 ;;
 esac
 STUB
-	chmod +x "${STUB_BIN}/claude"
+	chmod +x "${STUB_BIN}/claude"; stub_claude_json "${STUB_BIN}/claude"
 
 	# Any curl call is the old path coming back.
 	cat > "${STUB_BIN}/curl" <<'STUB'
@@ -118,7 +118,8 @@ _calls() {
 @test "the claude running this session wins over the one on PATH" {
 	local session_bin="${BATS_TEST_TMPDIR}/session-bin"
 	mkdir -p "$session_bin"
-	cp "${STUB_BIN}/claude" "${session_bin}/claude-session"
+	cp "${STUB_BIN}/claude.text" "${session_bin}/claude-session"
+	stub_claude_json "${session_bin}/claude-session"
 	printf '#!/usr/bin/env bash\ntouch "%s/path-claude-called"\nexit 1\n' "$STUB_LOG" > "${STUB_BIN}/claude"
 	export CLAUDE_CODE_EXECPATH="${session_bin}/claude-session"
 

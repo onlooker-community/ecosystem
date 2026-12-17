@@ -23,6 +23,11 @@
 # Fallback when config hasn't been loaded or leaves the key unset.
 _LIBRARIAN_LESSON_DEFAULT_TIMEOUT_SECONDS=20
 
+# Every call goes through the shared wrapper (ONL-375). Sourced from beside
+# this file, so every caller of the transform gets it.
+# shellcheck source=./onlooker-llm.sh
+source "$(dirname "${BASH_SOURCE[0]}")/onlooker-llm.sh"
+
 # Cap on how much of a response the JSON-object extractor will read. It runs
 # after the claude call, inside a SessionEnd hook that must not stall session
 # end, and hands the remainder of the response to jq once per opening it tries.
@@ -168,10 +173,6 @@ librarian_lesson_call() {
 	local artifact="$1"
 	local model="${2:-}"
 
-	# The claude running this session, not whatever PATH finds (ONL-330).
-	local claude_bin="claude"
-	[[ -n "${CLAUDE_CODE_EXECPATH:-}" && -x "$CLAUDE_CODE_EXECPATH" ]] && claude_bin="$CLAUDE_CODE_EXECPATH"
-	command -v "$claude_bin" >/dev/null 2>&1 || return 0
 	[[ -z "$artifact" ]] && return 0
 
 	local prompt_file
@@ -186,28 +187,17 @@ librarian_lesson_call() {
 	librarian_lesson_build_prompt "$artifact" > "$prompt_file" \
 		|| { rm -f "$prompt_file"; return 0; }
 
-	# The prompt has to be the transform's whole input, as for the classifier
-	# (ONL-253, ONL-255): no CLAUDE.md, MEMORY.md, MCP servers or inherited
-	# thinking budget.
-	local args=(-p --max-turns 1 --settings '{"disableAllHooks":true,"autoMemoryEnabled":false}'
-		--setting-sources '' --strict-mcp-config --mcp-config '{"mcpServers":{}}')
-	[[ -n "$model" ]] && args+=(--model "$model")
-
 	local timeout_seconds
 	timeout_seconds=$(librarian_config_get '.librarian.lesson_transform.timeout_seconds' 2>/dev/null)
 	[[ -z "$timeout_seconds" || "$timeout_seconds" == "null" ]] \
 		&& timeout_seconds="$_LIBRARIAN_LESSON_DEFAULT_TIMEOUT_SECONDS"
 
+	# The prompt has to be the transform's whole input, as for the classifier
+	# (ONL-253, ONL-255). The shared wrapper sees to that, runs this session's
+	# claude (ONL-330), and records the call's tokens (ONL-375).
 	local response=""
-	if command -v timeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 timeout "$timeout_seconds" \
-			"$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	elif command -v gtimeout >/dev/null 2>&1; then
-		response=$(MAX_THINKING_TOKENS=0 gtimeout "$timeout_seconds" \
-			"$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	else
-		response=$(MAX_THINKING_TOKENS=0 "$claude_bin" "${args[@]}" < "$prompt_file" 2>/dev/null) || response=""
-	fi
+	response=$(onlooker_llm_call librarian lesson_transform "$model" "$timeout_seconds" "$prompt_file" \
+		--emit librarian_llm_emit 2>/dev/null) || response=""
 
 	rm -f "$prompt_file"
 

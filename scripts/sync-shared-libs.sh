@@ -20,6 +20,12 @@
 # Usage:
 #   scripts/sync-shared-libs.sh           # write the copies
 #   scripts/sync-shared-libs.sh --check   # report drift, write nothing
+#   scripts/sync-shared-libs.sh --adopt <lib> <plugin>...
+#                                         # first copy of an on-demand lib
+#
+# --adopt exists because on-demand libs are never created by a plain sync, so
+# the first copy used to be made by hand. That copy now comes from the same
+# script as every later one (ONL-375).
 
 set -euo pipefail
 
@@ -27,7 +33,36 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=./lib-fingerprint.sh
 source "${REPO_ROOT}/scripts/lib-fingerprint.sh"
 SHARED_LIBS=(config-loader.sh hook-health.sh substrate-resolve.sh event-append.sh)
-ON_DEMAND_LIBS=(portable-lock.sh watch-unmatched.sh onlooker-project-key.sh onlooker-secret-patterns.sh onlooker-secret-patterns.json log-segments.sh)
+ON_DEMAND_LIBS=(portable-lock.sh watch-unmatched.sh onlooker-project-key.sh onlooker-secret-patterns.sh onlooker-secret-patterns.json log-segments.sh onlooker-llm.sh)
+
+if [[ "${1:-}" == "--adopt" ]]; then
+	lib="${2:-}"
+	[[ $# -ge 3 ]] || {
+		printf 'usage: %s --adopt <lib> <plugin>...\n' "$0" >&2
+		exit 2
+	}
+	shift 2
+	known=0
+	for od in "${ON_DEMAND_LIBS[@]}"; do
+		[[ "$lib" == "$od" ]] && known=1
+	done
+	[[ "$known" -eq 1 ]] || {
+		printf '%s is not in ON_DEMAND_LIBS; shared libs are already in every plugin\n' "$lib" >&2
+		exit 2
+	}
+	canonical="${REPO_ROOT}/scripts/lib/${lib}"
+	for plugin in "$@"; do
+		lib_dir="${REPO_ROOT}/plugins/${plugin}/scripts/lib"
+		[[ -d "$lib_dir" ]] || {
+			printf 'no such plugin lib directory: %s\n' "${lib_dir#"${REPO_ROOT}/"}" >&2
+			exit 2
+		}
+		cmp -s "$canonical" "${lib_dir}/${lib}" 2>/dev/null && continue
+		cp "$canonical" "${lib_dir}/${lib}"
+		printf 'adopted %s\n' "plugins/${plugin}/scripts/lib/${lib}"
+	done
+	exit 0
+fi
 
 check_only=0
 [[ "${1:-}" == "--check" ]] && check_only=1
