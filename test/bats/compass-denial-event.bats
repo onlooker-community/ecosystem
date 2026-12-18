@@ -196,7 +196,10 @@ _settings() {
 		"$LONG_CONTEXT" "$SESSION_ID" "" ""
 	[ "$status" -eq 0 ] || return 1
 	# The samples run in parallel, so the whole check is bounded by one limit.
-	(( SECONDS < 4 )) || { echo "check took ${SECONDS}s"; return 1; }
+	# Five samples one after another would take 5s or more, and an unenforced
+	# limit 5s for the stub's sleep, so < 5 still catches both. It was < 4,
+	# which a loaded CI runner crossed at about 1.7s of real work (ONL-375).
+	(( SECONDS < 5 )) || { echo "check took ${SECONDS}s"; return 1; }
 
 	printf '%s' "$output" | jq -e \
 		'.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || return 1
