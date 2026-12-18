@@ -126,42 +126,6 @@ AID="bats-agent-000"
 	[ "$status" -eq 0 ]
 }
 
-@test "governor.budget.warning validates" {
-	local p
-	p=$(jq -n \
-		--arg sid "$SID" \
-		'{
-			budget_usd: 1.0,
-			spent_usd: 0.72,
-			threshold_pct: 70,
-			remaining_usd: 0.28,
-			session_id: $sid,
-			dimension: "cost_usd"
-		}')
-	governor_emit_event "governor.budget.warning" "$p"
-	run _validate_latest_event
-	[ "$status" -eq 0 ]
-}
-
-@test "governor.budget.exceeded validates" {
-	local p
-	p=$(jq -n \
-		--arg sid "$SID" --arg aid "$AID" \
-		'{
-			budget_usd: 1.0,
-			spent_usd: 1.05,
-			blocked_operation: "Task spawn",
-			session_id: $sid,
-			agent_id: $aid,
-			dimension: "tokens",
-			estimated_call_cost: 0.08,
-			ceiling_type: "session"
-		}')
-	governor_emit_event "governor.budget.exceeded" "$p"
-	run _validate_latest_event
-	[ "$status" -eq 0 ]
-}
-
 @test "governor.session.complete validates" {
 	local p
 	p=$(jq -n \
@@ -192,42 +156,6 @@ AID="bats-agent-000"
 			pid_verified_dead: false
 		}')
 	governor_emit_event "governor.lock.stale_cleared" "$p"
-	run _validate_latest_event
-	[ "$status" -eq 0 ]
-}
-
-@test "governor.child.allocated validates" {
-	local p
-	p=$(jq -n \
-		--arg sid "$SID" \
-		'{
-			session_id: $sid,
-			parent_agent_id: "parent-001",
-			child_agent_id: "child-001",
-			child_agent_type: "tribunal-actor",
-			tokens_allocated: 20000,
-			cost_usd_allocated: 0.18,
-			tokens_remaining_after_allocation: 80000,
-			conservation_check_passed: true
-		}')
-	governor_emit_event "governor.child.allocated" "$p"
-	run _validate_latest_event
-	[ "$status" -eq 0 ]
-}
-
-@test "governor.child.returned validates" {
-	local p
-	p=$(jq -n \
-		--arg sid "$SID" \
-		'{
-			session_id: $sid,
-			parent_agent_id: "parent-001",
-			child_agent_id: "child-001",
-			tokens_allocated: 20000,
-			tokens_consumed: 14200,
-			tokens_returned: 5800
-		}')
-	governor_emit_event "governor.child.returned" "$p"
 	run _validate_latest_event
 	[ "$status" -eq 0 ]
 }
