@@ -38,6 +38,8 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 
 Tribunal's and assayer's outcomes, scores and claim counts leave your machine only if you run `onlooker quality on`. Their task ids, criterion names, claim text and feedback never do.
 
+What each plugin's own model calls used leaves your machine only if you run `onlooker overhead on`. That means calls and token counts by plugin, purpose and model. The prompts, replies and error text never do.
+
 ## Model calls
 
 Every nested call runs `claude -p` with hooks, MCP servers, setting sources and auto-memory turned off, so a nested session can't start more calls of its own. All default to Haiku 4.5 unless noted. Each model is configurable under the key shown.
@@ -101,6 +103,14 @@ It sends counts for each session:
 - the threshold, in thousandths
 - blocks by reason
 - assayer audits by verdict, and claim counts
+
+With `onlooker overhead on`, it reads the three `onlooker.llm.*` events. Each session then sends:
+
+- how many calls each plugin made, for which purpose, with which model
+- how those calls ended: completed, failed, timed out or never started
+- their token counts
+
+It never reads their duration. These calls run with hooks off, so their own sessions never reach the log, and no session's token usage includes them.
 
 **Secrets are redacted before an event is written.** Every string in every event's payload is checked against the same pattern table lineage, historian and customs use, and a match becomes `[REDACTED:secret]`:
 
@@ -178,7 +188,7 @@ Source: `scripts/onlooker-store-prune.mjs`, `scripts/lib/onlooker-log-rotate.mjs
 | ecosystem runs `git ls-remote` against the marketplace's origin to see whether your installed plugins are current | In the background at session start, at most every 6 hours (`plugin_currency.probe_ttl_hours`) | `plugin_currency.enabled: false` |
 | historian sends text to its embedding host, `http://127.0.0.1:11434` (a local Ollama) by default. At session end it sends redacted transcript chunks. On each prompt of 60+ characters it sends **the raw prompt, not redacted**, up to 6,000 characters (at most 5 times a session, 60 seconds apart) | Session end and prompt submit | `historian.embedder.backend: "none"` or `historian.retrieval.enabled: false`. If you point `historian.embedder.ollama.host` at another machine, this text goes there. |
 | librarian runs `onlooker sync` in the background, which sends approved lessons and the session summaries in the next row | Only if `librarian.lesson_sync.auto` is true (off by default), at most hourly | Leave `lesson_sync.auto` off |
-| The `onlooker` CLI sends session summaries to onlooker.dev. By default these are times, event counts by type and by hashed project key, prompt and compaction counts, and plugin names and versions. If you turned them on, they also carry project names, session titles, token usage, tool names, git context, run times, and quality counts. | When `onlooker sync` runs on a machine you linked, by hand or from librarian | Don't link the machine. Each opt-in has its own `off` (`onlooker status` lists them), and `onlooker plugin-timing off` and `onlooker quality off` also delete what they had sent. |
+| The `onlooker` CLI sends session summaries to onlooker.dev. By default these are times, event counts by type and by hashed project key, prompt and compaction counts, and plugin names and versions. If you turned them on, they also carry project names, session titles, token usage, tool names, git context, run times, quality counts, and plugin model-call counts. | When `onlooker sync` runs on a machine you linked, by hand or from librarian | Don't link the machine. Each opt-in has its own `off` (`onlooker status` lists them), and `onlooker plugin-timing off`, `onlooker quality off` and `onlooker overhead off` also delete what they had sent. |
 
 Schemas are never fetched at runtime. Event validation is local, and only runs when `ONLOOKER_VALIDATE=1` is set.
 
@@ -190,4 +200,4 @@ Config keys go in `settings.json` under the plugin's name. See [Configuration](.
 - **Less sent per call:** `compass.context_chars_max` and `compass.transcript.prior_turn_chars_max` (a Bash command is still sent at 0, since it is the thing being judged), `archivist.extraction.transcript_tail_chars`, `scribe.capture.transcript_chars_max`, `assayer.final_message_chars`, `warden.scan.max_content_chars`.
 - **Fewer calls:** raise `cartographer.audit_interval_hours` or `counsel.synthesis_interval_days`, and lower `compass.max_checks_per_turn`.
 - **Less on disk:** lower `storage_gc.retention_days`, `storage_gc.logs_retention_days` and `historian.indexing.retention_days`, set `lineage.max_snippet_chars`, and set `warden.scan.store_snippet` to false.
-- **Less sent to Onlooker:** leave the `onlooker` CLI's opt-in switches off (the default), such as `onlooker plugin-timing` and `onlooker quality`. Turning either of those two off deletes what it had sent from that machine.
+- **Less sent to Onlooker:** leave the `onlooker` CLI's opt-in switches off (the default), such as `onlooker plugin-timing`, `onlooker quality` and `onlooker overhead`. Turning any of those three off deletes what it had sent from that machine.
