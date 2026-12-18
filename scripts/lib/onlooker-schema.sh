@@ -31,6 +31,42 @@ _onlooker_resolve_project_for_hook() {
 	onlooker_project_resolve_cached "$cwd"
 }
 
+_ONLOOKER_BASH_TOOL_RE='"tool_name"[[:space:]]*:[[:space:]]*"Bash"'
+
+# The kinds of command a Bash hook payload ran (ONL-378), for the mapper to put
+# on tool.shell.exec. Sets _ONLOOKER_HOOK_SHELL_KINDS to a comma-separated list,
+# or empty for any other tool, an empty command, or `shell_kinds.enabled: false`.
+#
+# The classifier and the config loader are sourced here, on the first Bash
+# payload, rather than at the top of this file: the other hooks that build
+# records through this file never need them. Every failure leaves the value
+# empty and the event goes out without the field (ADR-005).
+_onlooker_shell_kinds_for_hook() {
+	local hook_input="${1:-}" out cwd command lib_dir
+	_ONLOOKER_HOOK_SHELL_KINDS=''
+	[[ $hook_input =~ $_ONLOOKER_BASH_TOOL_RE ]] || return 0
+	out=$(printf '%s' "$hook_input" | jq -r '(.cwd // ""), (.tool_input.command // "")' 2>/dev/null) || return 0
+	cwd=${out%%$'\n'*}
+	command=${out#*$'\n'}
+	[[ -n $command && $out == *$'\n'* ]] || return 0
+
+	lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+	if ! declare -F onlooker_shell_kinds >/dev/null; then
+		# shellcheck source=scripts/lib/onlooker-shell-kind.sh
+		source "${lib_dir}/onlooker-shell-kind.sh" 2>/dev/null || return 0
+	fi
+	if ! declare -F config_load_plugin >/dev/null; then
+		# shellcheck source=scripts/lib/config-loader.sh
+		source "${lib_dir}/config-loader.sh" 2>/dev/null || return 0
+	fi
+
+	config_load_plugin "shell_kinds" "$cwd" "_ONLOOKER_SHELL_KINDS_CONFIG"
+	[[ "$(config_get "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds.enabled')" == "false" ]] && return 0
+	onlooker_shell_kinds_overrides "$(config_get_json "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds')"
+	_ONLOOKER_HOOK_SHELL_KINDS=$(onlooker_shell_kinds "$command")
+	return 0
+}
+
 # Append a validated canonical event JSON line to the global events log.
 # Usage: onlooker_append_event "$event_json"
 onlooker_append_event() {
@@ -64,9 +100,13 @@ onlooker_event_from_hook() {
 	# puts cwd on the wire. Resolution is cached, so this costs ~1ms after the
 	# first hook of a session.
 	_onlooker_resolve_project_for_hook "$hook_input"
+	# Always passed, empty included: an ONLOOKER_SHELL_KINDS left in the
+	# environment must never be read as this call's answer.
+	_onlooker_shell_kinds_for_hook "$hook_input"
 
 	printf '%s' "$hook_input" | ONLOOKER_DIR="$ONLOOKER_DIR" ONLOOKER_PLUGIN_NAME="$ONLOOKER_PLUGIN_NAME" \
 		ONLOOKER_TURN_NUMBER="${ONLOOKER_TURN_NUMBER:-}" \
+		ONLOOKER_SHELL_KINDS="${_ONLOOKER_HOOK_SHELL_KINDS:-}" \
 		ONLOOKER_TASK_DURATION_MS="${ONLOOKER_TASK_DURATION_MS:-}" \
 		ONLOOKER_WORKTREE_DURATION_MS="${ONLOOKER_WORKTREE_DURATION_MS:-}" \
 		node "$_ONLOOKER_EVENT_JS" emit-from-hook 2>/dev/null

@@ -78,6 +78,7 @@ What warden sends is untrusted by definition: the page or file it suspects of ca
 Every plugin writes events to `logs/onlooker-events.jsonl` through the ecosystem plugin. Know what's in it:
 
 - **Bash commands**, with the working directory and exit code.
+- **The kinds of each Bash command**: whether the line ran a test, lint, typecheck, build or install, or something else. Decided on your machine from the command text alone, with no model call, and never from the command's output. `shell_kinds.enabled: false` leaves the field off.
 - **WebFetch URLs.**
 - **The first 200 characters of each prompt**, with newlines collapsed.
 - **File paths, line ranges and sizes** for reads and writes. **Never file contents.**

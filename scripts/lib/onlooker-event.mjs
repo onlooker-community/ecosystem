@@ -561,6 +561,24 @@ export function mapWorktreeHookInput(hookInput, options) {
   return { valid: true, event };
 }
 
+const SHELL_KINDS = new Set(['test', 'lint', 'typecheck', 'build', 'install', 'other']);
+
+/**
+ * The kinds onlooker_event_from_hook classified a Bash line as, handed over
+ * comma-separated in ONLOOKER_SHELL_KINDS (ONL-378). The classifier already
+ * keeps to the set; this is the last gate before the bus, so it checks again:
+ * members outside the set and repeats are dropped, and `other` is kept only
+ * when nothing else is left. Returns undefined when nothing valid remains, so
+ * the payload goes out without the field rather than with an empty one.
+ */
+export function shellKindsFromEnv(value) {
+  if (!value) return undefined;
+  const kinds = [...new Set(String(value).split(','))].filter((k) => SHELL_KINDS.has(k));
+  const work = kinds.filter((k) => k !== 'other');
+  if (work.length) return work;
+  return kinds.length ? ['other'] : undefined;
+}
+
 /**
  * Map Claude Code hook input to a canonical event.
  * Returns null when the hook input is not mapped to a schema event type.
@@ -631,6 +649,10 @@ export function mapHookInputToCanonical(hookInput, options) {
         blocked: isFailure ? true : undefined,
       };
       if (payload.blocked === undefined) delete payload.blocked;
+      {
+        const kinds = shellKindsFromEnv(process.env.ONLOOKER_SHELL_KINDS);
+        if (kinds) payload.kinds = kinds;
+      }
       break;
     }
     case 'WebFetch': {

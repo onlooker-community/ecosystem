@@ -222,3 +222,51 @@ test('buildCanonicalEvent assigns monotonic file-backed sequence', () => {
   assert.equal(b.sequence, 1);
   rmSync(tmpDir, { recursive: true, force: true });
 });
+
+// ONL-378: the hook classifies a Bash line and hands the kinds over in
+// ONLOOKER_SHELL_KINDS; the mapper is the last gate before the bus.
+function mapBashWithKinds(kinds, hookInput = loadFixture('post-tool-use-failure-bash.json')) {
+  const prev = process.env.ONLOOKER_SHELL_KINDS;
+  if (kinds === undefined) delete process.env.ONLOOKER_SHELL_KINDS;
+  else process.env.ONLOOKER_SHELL_KINDS = kinds;
+  try {
+    return mapHookInputToCanonical(hookInput, {
+      onlookerDir: join(REPO_ROOT, 'test/tmp-schema-events'),
+      plugin: 'onlooker',
+    });
+  } finally {
+    if (prev === undefined) delete process.env.ONLOOKER_SHELL_KINDS;
+    else process.env.ONLOOKER_SHELL_KINDS = prev;
+  }
+}
+
+test('a Bash event carries the kinds the hook classified, in order', () => {
+  const mapped = mapBashWithKinds('install,build');
+  assert.deepEqual(mapped.event.payload.kinds, ['install', 'build']);
+  assert.equal(validate(mapped.event).valid, true);
+});
+
+test('kinds keeps other only when it stands alone', () => {
+  assert.deepEqual(mapBashWithKinds('other').event.payload.kinds, ['other']);
+  assert.deepEqual(mapBashWithKinds('other,test').event.payload.kinds, ['test']);
+});
+
+test('kinds drops members outside the set and repeats', () => {
+  const mapped = mapBashWithKinds('test,tests,test,lint');
+  assert.deepEqual(mapped.event.payload.kinds, ['test', 'lint']);
+  assert.equal(validate(mapped.event).valid, true);
+});
+
+test('a Bash event without classified kinds has no kinds field', () => {
+  for (const value of [undefined, '', ',', 'bogus']) {
+    const mapped = mapBashWithKinds(value);
+    assert.equal('kinds' in mapped.event.payload, false, `for ${JSON.stringify(value)}`);
+    assert.equal(validate(mapped.event).valid, true);
+  }
+});
+
+test('kinds never lands on an event that is not a shell command', () => {
+  const mapped = mapBashWithKinds('test', loadFixture('post-tool-use-read.json'));
+  assert.equal(mapped.event.event_type, 'tool.file.read');
+  assert.equal('kinds' in mapped.event.payload, false);
+});
