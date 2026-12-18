@@ -19,15 +19,15 @@ setup() {
 # No `local IFS=$'\n'` here: bash 3.2 joins the elements of a quoted
 # "${a[@]//x/y}" into one word whenever IFS is not the default.
 _cmds() {
-	customs_destructive_parse "$1"
-	printf '%s\n' "${CUSTOMS_DX_CMDS[@]//$CUSTOMS_DX_SEP/ }"
+	onlooker_shell_parse "$1"
+	printf '%s\n' "${ONLOOKER_SH_CMDS[@]//$ONLOOKER_SH_SEP/ }"
 }
 
 # The first word of the only command the line holds.
 _only_word() {
-	customs_destructive_parse "$1"
-	[ "${#CUSTOMS_DX_CMDS[@]}" -eq 1 ] || return 1
-	printf '%s\n' "${CUSTOMS_DX_CMDS[0]%%"$CUSTOMS_DX_SEP"*}"
+	onlooker_shell_parse "$1"
+	[ "${#ONLOOKER_SH_CMDS[@]}" -eq 1 ] || return 1
+	printf '%s\n' "${ONLOOKER_SH_CMDS[0]%%"$ONLOOKER_SH_SEP"*}"
 }
 
 @test "separators split a line into simple commands" {
@@ -53,9 +53,9 @@ _only_word() {
 }
 
 @test "a quoted separator stays inside its word" {
-	customs_destructive_parse 'git commit -m "fix; rm -rf /"'
-	[ "${#CUSTOMS_DX_CMDS[@]}" -eq 1 ] || return 1
-	[ "${CUSTOMS_DX_CMDS[0]}" = "git${CUSTOMS_DX_SEP}commit${CUSTOMS_DX_SEP}-m${CUSTOMS_DX_SEP}fix; rm -rf /" ]
+	onlooker_shell_parse 'git commit -m "fix; rm -rf /"'
+	[ "${#ONLOOKER_SH_CMDS[@]}" -eq 1 ] || return 1
+	[ "${ONLOOKER_SH_CMDS[0]}" = "git${ONLOOKER_SH_SEP}commit${ONLOOKER_SH_SEP}-m${ONLOOKER_SH_SEP}fix; rm -rf /" ]
 }
 
 @test "a single-quoted && is one command" {
@@ -180,8 +180,8 @@ _only_word() {
 }
 
 @test "dollar signs, tildes and backslash escapes" {
-	customs_destructive_parse 'rm -rf "$HOME"/x ~/y a\ b'
-	[ "${CUSTOMS_DX_CMDS[0]}" = "rm${CUSTOMS_DX_SEP}-rf${CUSTOMS_DX_SEP}\$HOME/x${CUSTOMS_DX_SEP}~/y${CUSTOMS_DX_SEP}a b" ]
+	onlooker_shell_parse 'rm -rf "$HOME"/x ~/y a\ b'
+	[ "${ONLOOKER_SH_CMDS[0]}" = "rm${ONLOOKER_SH_SEP}-rf${ONLOOKER_SH_SEP}\$HOME/x${ONLOOKER_SH_SEP}~/y${ONLOOKER_SH_SEP}a b" ]
 }
 
 @test "redirections are not words, and 2>&1 does not split the command" {
@@ -205,17 +205,17 @@ _only_word() {
 }
 
 @test "each parse starts from an empty list" {
-	customs_destructive_parse "a; b"
-	customs_destructive_parse ""
-	[ "${#CUSTOMS_DX_CMDS[@]}" -eq 0 ]
+	onlooker_shell_parse "a; b"
+	onlooker_shell_parse ""
+	[ "${#ONLOOKER_SH_CMDS[@]}" -eq 0 ]
 }
 
 @test "parsing works under set -u and starts no subprocess" {
 	run bash -c 'set -u; source "$1"; PATH=/nonexistent
-		customs_destructive_parse "(echo \$(rm -rf x)) | bash -c \"ls\"" || exit 1
-		customs_destructive_parse "" || exit 1
+		onlooker_shell_parse "(echo \$(rm -rf x)) | bash -c \"ls\"" || exit 1
+		onlooker_shell_parse "" || exit 1
 		customs_destructive_maybe "rm x" || exit 1
-		printf "%s\n" "${#CUSTOMS_DX_CMDS[@]}"' _ \
+		printf "%s\n" "${#ONLOOKER_SH_CMDS[@]}"' _ \
 		"${REPO_ROOT}/plugins/customs/scripts/lib/customs-destructive.sh"
 	[ "$status" -eq 0 ] || return 1
 	[ "$output" = 0 ]
@@ -250,20 +250,20 @@ _only_word() {
 	[ "$output" = "rm -rf x" ]
 }
 
-# CUSTOMS_DX_SCOPES names the shell each command runs in: 0 is the line's own,
+# ONLOOKER_SH_SCOPES names the shell each command runs in: 0 is the line's own,
 # and each ( ), $( ), backtick, <( ) and -c or heredoc script opens a child,
 # written as its parent's path, a slash and a fresh number. A substitution
 # standing alone is itself a command, of the scope that holds it.
 @test "every command records the scope it runs in" {
-	customs_destructive_parse 'a; (b; $(c)); `d`; e'
-	[ "${#CUSTOMS_DX_SCOPES[@]}" -eq "${#CUSTOMS_DX_CMDS[@]}" ] || return 1
+	onlooker_shell_parse 'a; (b; $(c)); `d`; e'
+	[ "${#ONLOOKER_SH_SCOPES[@]}" -eq "${#ONLOOKER_SH_CMDS[@]}" ] || return 1
 	# a, b, c, $(c), d, `d`, e
-	[ "${CUSTOMS_DX_SCOPES[*]}" = "0 0/1 0/1/2 0/1 0/3 0 0" ]
+	[ "${ONLOOKER_SH_SCOPES[*]}" = "0 0/1 0/1/2 0/1 0/3 0 0" ]
 }
 
 @test "-c strings and heredocs fed to a shell open a scope; { } and eval do not" {
-	customs_destructive_parse "sh -c 'a' <(b); { c; }; eval d"
-	[ "${CUSTOMS_DX_SCOPES[*]}" = "0/1 0/2 0 0 0 0" ] || return 1
-	customs_destructive_parse $'bash <<EOF\na\nEOF'
-	[ "${CUSTOMS_DX_SCOPES[*]}" = "0/1 0" ]
+	onlooker_shell_parse "sh -c 'a' <(b); { c; }; eval d"
+	[ "${ONLOOKER_SH_SCOPES[*]}" = "0/1 0/2 0 0 0 0" ] || return 1
+	onlooker_shell_parse $'bash <<EOF\na\nEOF'
+	[ "${ONLOOKER_SH_SCOPES[*]}" = "0/1 0" ]
 }
