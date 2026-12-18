@@ -4,7 +4,17 @@
  * Uses @onlooker-community/schema for envelope shape and validation.
  */
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { redactPayload } from './onlooker-redact.mjs';
 
@@ -26,15 +36,51 @@ const TOOL_FILE_WRITE = 'tool.file.write';
 const TOOL_SHELL_EXEC = 'tool.shell.exec';
 const TOOL_WEB_FETCH = 'tool.web.fetch';
 
+const MACHINE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readMachineId(path) {
+  try {
+    const id = readFileSync(path, 'utf8').trim();
+    return MACHINE_ID_PATTERN.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The machine's id, created on first use.
+ *
+ * Concurrent first callers are the normal case, not an edge: compass starts
+ * five evaluators at once. Writing machine_id in place let a reader catch it
+ * truncated and emit machine_id "", which the schema rejects, and let every
+ * creator write its own id. So the id is written to a private temp file and
+ * hard-linked into place: link fails with EEXIST when another caller got there
+ * first, and that caller's file is already complete. A file that does not
+ * hold a uuid is replaced whole by rename rather than trusted.
+ */
 export function ensureMachineId(onlookerDir) {
   const path = join(onlookerDir, 'machine_id');
-  if (existsSync(path)) {
-    return readFileSync(path, 'utf8').trim();
-  }
+  const existing = readMachineId(path);
+  if (existing) return existing;
+
   mkdirSync(onlookerDir, { recursive: true });
   const id = randomUUID();
-  writeFileSync(path, `${id}\n`, 'utf8');
-  return id;
+  const tmp = `${path}.${process.pid}.${id}.tmp`;
+  writeFileSync(tmp, `${id}\n`, 'utf8');
+  try {
+    linkSync(tmp, path);
+    return id;
+  } catch (err) {
+    if (err?.code === 'EEXIST') {
+      const winner = readMachineId(path);
+      if (winner) return winner;
+    }
+    // Garbage left by an older emitter, or a filesystem without hard links.
+    renameSync(tmp, path);
+    return readMachineId(path) ?? id;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 /** File-backed monotonic sequence (per ONLOOKER_DIR). */
