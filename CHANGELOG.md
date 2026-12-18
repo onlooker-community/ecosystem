@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.93.0...ecosystem-v0.93.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* give every concurrent first emitter the same machine id :handshake: ([#708](https://github.com/onlooker-community/ecosystem/issues/708)) ([eab3b29](https://github.com/onlooker-community/ecosystem/commit/eab3b29cb96e837f40b0f328da1266ea9b512485))
+
 ## [0.93.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.92.1...ecosystem-v0.93.0) (2026-12-17)
 
 
