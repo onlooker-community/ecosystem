@@ -153,3 +153,26 @@ _bash_input() {
   record=$(ONLOOKER_SHELL_KINDS=test tool_history_build_record "$(cat "${REPO_ROOT}/test/fixtures/hook-inputs/post-tool-use-read.json")")
   echo "$record" | jq -e '.event_type == "tool.file.read" and (.payload | has("kinds") | not)' >/dev/null
 }
+
+@test "a worktree honors shell_kinds from the main checkout's settings.local.json" {
+  # Layer 5 lives only in the main checkout, never in the worktree, and is the
+  # layer a cheap "does any settings file mention shell_kinds" check would
+  # miss if it only walked up from the worktree.
+  local main="${BATS_TEST_TMPDIR}/main" wt="${BATS_TEST_TMPDIR}/wt"
+  mkdir -p "${main}/.claude"
+  git -C "$main" init -q
+  git -C "$main" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$main" worktree add -q "$wt"
+  printf '%s' '{"shell_kinds": {"tasks": {"ci": "test"}}}' >"${main}/.claude/settings.local.json"
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'npm run ci' "$wt")")
+  echo "$record" | jq -e '.payload.kinds == ["test"]' >/dev/null
+}
+
+@test "user-level settings.local.json can turn kinds off" {
+  mkdir -p "$CLAUDE_HOME"
+  printf '%s' '{"shell_kinds": {"enabled": false}}' >"${CLAUDE_HOME}/settings.local.json"
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'pnpm test')")
+  echo "$record" | jq -e '.payload | has("kinds") | not' >/dev/null
+}

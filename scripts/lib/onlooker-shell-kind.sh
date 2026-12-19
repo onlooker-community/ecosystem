@@ -18,15 +18,22 @@
 #
 # Exposes:
 #   onlooker_shell_kinds <line>
-#       prints the kinds comma-separated, at least one; always exits 0
+#       prints the kinds comma-separated, at least one, and leaves the same
+#       value in ONLOOKER_SHELL_KINDS_RESULT for a caller that cannot afford
+#       the fork of $( ); always exits 0
 #   onlooker_shell_kinds_overrides <json>
 #       {"tasks": {name: kind}, "commands": {basename: kind}} from config.
 #       A kind outside the set, or a name with unexpected characters, is
 #       dropped here rather than used. Anything that is not an object clears
 #       the overrides. One jq call; call it once, not per line.
 
-# shellcheck source=scripts/lib/onlooker-shell-parse.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/onlooker-shell-parse.sh"
+# The parser is sourced on the first line that passes the prefilter, not here:
+# most lines never need it, and it is the larger file. The directory is found
+# by parameter expansion, not $(cd "$(dirname …)" && pwd): those two forks
+# cost ~4ms, more than classifying a line, on every Bash call.
+_ONLOOKER_SK_DIR=${BASH_SOURCE[0]%/*}
+[[ $_ONLOOKER_SK_DIR == "${BASH_SOURCE[0]}" ]] && _ONLOOKER_SK_DIR=.
+[[ $_ONLOOKER_SK_DIR == /* ]] || _ONLOOKER_SK_DIR="${PWD}/${_ONLOOKER_SK_DIR}"
 
 # Overrides, as newline-separated "name<TAB>kind" lines: bash 3.2 has no
 # associative arrays, and a pattern match over one string needs no loop.
@@ -618,22 +625,24 @@ _onlooker_sk_command() {
 onlooker_shell_kinds() {
 	local line=${1-} out='' k n c
 	local kinds=''
-	if [[ -z $line ]] || ! [[ $line =~ $_ONLOOKER_SK_PREFILTER_RE ]]; then
-		printf 'other\n'
-		return 0
+	ONLOOKER_SHELL_KINDS_RESULT=other
+	if [[ -n $line && $line =~ $_ONLOOKER_SK_PREFILTER_RE ]]; then
+		if ! declare -F onlooker_shell_parse >/dev/null; then
+			# shellcheck source=scripts/lib/onlooker-shell-parse.sh
+			source "${_ONLOOKER_SK_DIR}/onlooker-shell-parse.sh" 2>/dev/null
+		fi
+		if declare -F onlooker_shell_parse >/dev/null && onlooker_shell_parse "$line"; then
+			n=${#ONLOOKER_SH_CMDS[@]}
+			for ((c = 0; c < n; c++)); do
+				_onlooker_sk_command "${ONLOOKER_SH_CMDS[c]}"
+			done
+			for k in $kinds; do
+				[[ $k == other ]] && continue
+				[[ ",${out}," == *",${k},"* ]] || out+="${out:+,}${k}"
+			done
+			ONLOOKER_SHELL_KINDS_RESULT=${out:-other}
+		fi
 	fi
-	if ! onlooker_shell_parse "$line"; then
-		printf 'other\n'
-		return 0
-	fi
-	n=${#ONLOOKER_SH_CMDS[@]}
-	for ((c = 0; c < n; c++)); do
-		_onlooker_sk_command "${ONLOOKER_SH_CMDS[c]}"
-	done
-	for k in $kinds; do
-		[[ $k == other ]] && continue
-		[[ ",${out}," == *",${k},"* ]] || out+="${out:+,}${k}"
-	done
-	printf '%s\n' "${out:-other}"
+	printf '%s\n' "$ONLOOKER_SHELL_KINDS_RESULT"
 	return 0
 }

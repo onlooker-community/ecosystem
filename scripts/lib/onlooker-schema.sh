@@ -41,19 +41,70 @@ _ONLOOKER_BASH_TOOL_RE='"tool_name"[[:space:]]*:[[:space:]]*"Bash"'
 # payload, rather than at the top of this file: the other hooks that build
 # records through this file never need them. Every failure leaves the value
 # empty and the event goes out without the field (ADR-005).
-_onlooker_shell_kinds_for_hook() {
-	local hook_input="${1:-}" out cwd command lib_dir
-	_ONLOOKER_HOOK_SHELL_KINDS=''
-	[[ $hook_input =~ $_ONLOOKER_BASH_TOOL_RE ]] || return 0
-	out=$(printf '%s' "$hook_input" | jq -r '(.cwd // ""), (.tool_input.command // "")' 2>/dev/null) || return 0
-	cwd=${out%%$'\n'*}
-	command=${out#*$'\n'}
-	[[ -n $command && $out == *$'\n'* ]] || return 0
+#
+# This runs on every Bash call, so each step was measured (ONL-378): the jq
+# that reads the command also reads cwd for the project key, the overrides jq
+# runs only when a project sets overrides, and the classifier hands its answer
+# back in a variable rather than through the fork of $( ).
+#
+# 0 when a settings file the config loader could read for <cwd> mentions
+# shell_kinds; 1 when none does, so the shipped defaults are the answer.
+#
+# Loading config costs ~17ms on a hook's first call (ONL-378), most of a Bash
+# event's added time, and nearly no project sets shell_kinds. So this reads a
+# superset of the loader's layers as text, without a process: the user files,
+# .claude/settings*.json in cwd and every directory above it, and, for a
+# worktree, its main checkout's, found through the worktree's .git file. Any
+# mention sends the caller to the full loader, so a false positive costs only
+# the load. A .git file this does not recognize (a submodule's) counts as a
+# mention for the same reason.
+_onlooker_shell_kinds_configured() {
+	local d="${1:-}" f txt gitdir
+	local claude_dir="${CLAUDE_HOME:-${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}}"
+	local -a files=("${claude_dir}/settings.json" "${claude_dir}/settings.local.json")
+	while [[ $d == /* ]]; do
+		files+=("${d}/.claude/settings.json" "${d}/.claude/settings.local.json")
+		if [[ -f "${d}/.git" ]]; then
+			gitdir=''
+			IFS= read -r gitdir <"${d}/.git" || true
+			gitdir=${gitdir#gitdir: }
+			[[ $gitdir == /*"/.git/worktrees/"* ]] || return 0
+			gitdir=${gitdir%%/.git/worktrees/*}
+			files+=("${gitdir}/.claude/settings.json" "${gitdir}/.claude/settings.local.json")
+		fi
+		[[ $d == / ]] && break
+		d=${d%/*}
+		[[ -z $d ]] && d=/
+	done
+	for f in "${files[@]}"; do
+		[[ -f $f ]] || continue
+		txt=''
+		IFS= read -r -d '' txt <"$f" || true
+		[[ $txt == *shell_kinds* ]] && return 0
+	done
+	return 1
+}
 
-	lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Takes the cwd and command already read from the payload.
+_onlooker_shell_kinds_for_hook() {
+	local cwd="${1:-}" command="${2:-}" lib_dir enabled
+	_ONLOOKER_HOOK_SHELL_KINDS=''
+	[[ -n $command ]] || return 0
+
+	# Parameter expansion, not $(cd "$(dirname …)" && pwd): ~4ms of forks.
+	lib_dir=${BASH_SOURCE[0]%/*}
+	[[ $lib_dir == "${BASH_SOURCE[0]}" ]] && lib_dir=.
+	[[ $lib_dir == /* ]] || lib_dir="${PWD}/${lib_dir}"
 	if ! declare -F onlooker_shell_kinds >/dev/null; then
 		# shellcheck source=scripts/lib/onlooker-shell-kind.sh
 		source "${lib_dir}/onlooker-shell-kind.sh" 2>/dev/null || return 0
+	fi
+	if ! _onlooker_shell_kinds_configured "$cwd"; then
+		# Shipped defaults: enabled, no overrides.
+		onlooker_shell_kinds_overrides ''
+		onlooker_shell_kinds "$command" >/dev/null
+		_ONLOOKER_HOOK_SHELL_KINDS=$ONLOOKER_SHELL_KINDS_RESULT
+		return 0
 	fi
 	if ! declare -F config_load_plugin >/dev/null; then
 		# shellcheck source=scripts/lib/config-loader.sh
@@ -61,9 +112,27 @@ _onlooker_shell_kinds_for_hook() {
 	fi
 
 	config_load_plugin "shell_kinds" "$cwd" "_ONLOOKER_SHELL_KINDS_CONFIG"
-	[[ "$(config_get "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds.enabled')" == "false" ]] && return 0
-	onlooker_shell_kinds_overrides "$(config_get_json "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds')"
-	_ONLOOKER_HOOK_SHELL_KINDS=$(onlooker_shell_kinds "$command")
+	enabled=$(config_get "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds.enabled')
+	[[ $enabled == "false" ]] && return 0
+	# Shipped defaults leave both maps empty. The merged config is jq's
+	# pretty-printed output, top-level keys two spaces in, so the shell_kinds
+	# section can be cut out of the text without a process, and only a project
+	# that names tasks or commands pays for the jq that reads them. When the
+	# cut does not find the section as expected, the jq runs.
+	local section=$_ONLOOKER_SHELL_KINDS_CONFIG
+	if [[ $section == *$'\n  "shell_kinds": {'* ]]; then
+		section=${section#*$'\n  "shell_kinds": {'}
+		section=${section%%$'\n  }'*}
+	else
+		section=''
+	fi
+	if [[ -n $section && $section == *'"tasks": {}'* && $section == *'"commands": {}'* ]]; then
+		onlooker_shell_kinds_overrides ''
+	else
+		onlooker_shell_kinds_overrides "$(config_get_json "_ONLOOKER_SHELL_KINDS_CONFIG" '.shell_kinds')"
+	fi
+	onlooker_shell_kinds "$command" >/dev/null
+	_ONLOOKER_HOOK_SHELL_KINDS=$ONLOOKER_SHELL_KINDS_RESULT
 	return 0
 }
 
@@ -99,10 +168,23 @@ onlooker_event_from_hook() {
 	# is not guaranteed to be the session's, which is exactly why Claude Code
 	# puts cwd on the wire. Resolution is cached, so this costs ~1ms after the
 	# first hook of a session.
-	_onlooker_resolve_project_for_hook "$hook_input"
-	# Always passed, empty included: an ONLOOKER_SHELL_KINDS left in the
-	# environment must never be read as this call's answer.
-	_onlooker_shell_kinds_for_hook "$hook_input"
+	#
+	# A Bash payload also needs its command classified (ONL-378), so there one
+	# jq reads both the cwd and the command rather than two reading one each.
+	_ONLOOKER_HOOK_SHELL_KINDS=''
+	if [[ $hook_input =~ $_ONLOOKER_BASH_TOOL_RE ]]; then
+		local out cwd command
+		out=$(printf '%s' "$hook_input" | jq -r '(.cwd // ""), (.tool_input.command // "")' 2>/dev/null) || out=''
+		cwd=${out%%$'\n'*}
+		command=''
+		[[ $out == *$'\n'* ]] && command=${out#*$'\n'}
+		onlooker_project_resolve_cached "$cwd"
+		_onlooker_shell_kinds_for_hook "$cwd" "$command"
+	else
+		_onlooker_resolve_project_for_hook "$hook_input"
+	fi
+	# ONLOOKER_SHELL_KINDS is always passed, empty included: a value left in
+	# the environment must never be read as this call's answer.
 
 	printf '%s' "$hook_input" | ONLOOKER_DIR="$ONLOOKER_DIR" ONLOOKER_PLUGIN_NAME="$ONLOOKER_PLUGIN_NAME" \
 		ONLOOKER_TURN_NUMBER="${ONLOOKER_TURN_NUMBER:-}" \
