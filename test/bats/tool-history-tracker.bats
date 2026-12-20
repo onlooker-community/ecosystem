@@ -97,3 +97,82 @@ setup() {
   run wc -l <"$history_file"
   [ "$output" -eq 2 ]
 }
+
+# ONL-378: the record for a Bash call says what kind of command it ran.
+_bash_input() {
+  jq -cn --arg cmd "$1" --arg cwd "${2:-$BATS_TEST_TMPDIR}" \
+    '{session_id: "kinds-001", hook_event_name: "PostToolUse", tool_name: "Bash",
+      cwd: $cwd, tool_input: {command: $cmd}, tool_response: {exit_code: 0}}'
+}
+
+@test "a Bash record carries the kinds of command the line ran" {
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'cd web && pnpm install && pnpm build')")
+  echo "$record" | jq -e '.payload.kinds == ["install", "build"]' >/dev/null
+  echo "$record" | onlooker_validate_event
+}
+
+@test "a quoted mention of a test runner is other, not test" {
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'echo "pnpm test"')")
+  echo "$record" | jq -e '.payload.kinds == ["other"]' >/dev/null
+  echo "$record" | onlooker_validate_event
+}
+
+@test "the tracker hook writes kinds to the event log" {
+  : >"$ONLOOKER_EVENTS_LOG"
+  run bash -c "printf '%s' '$(_bash_input 'pytest -q')' | '${REPO_ROOT}/scripts/hooks/tool-history-tracker.sh' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  tail -n 1 "$ONLOOKER_EVENTS_LOG" | jq -e '.event_type == "tool.shell.exec" and .payload.kinds == ["test"]' >/dev/null
+}
+
+@test "shell_kinds.enabled false leaves kinds off, even with a stale value in the environment" {
+  mkdir -p "$CLAUDE_HOME"
+  printf '%s' '{"shell_kinds": {"enabled": false}}' >"${CLAUDE_HOME}/settings.json"
+  local record
+  record=$(ONLOOKER_SHELL_KINDS=lint tool_history_build_record "$(_bash_input 'pnpm test')")
+  echo "$record" | jq -e '.event_type == "tool.shell.exec" and (.payload | has("kinds") | not)' >/dev/null
+  echo "$record" | onlooker_validate_event
+}
+
+@test "a project's settings name its own tasks" {
+  local repo="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${repo}/.claude"
+  git -C "$repo" init -q
+  printf '%s' '{"shell_kinds": {"tasks": {"ci": "test"}}}' >"${repo}/.claude/settings.json"
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'npm run ci' "$repo")")
+  echo "$record" | jq -e '.payload.kinds == ["test"]' >/dev/null
+  # The same line elsewhere keeps the built-in answer.
+  record=$(tool_history_build_record "$(_bash_input 'npm run ci')")
+  echo "$record" | jq -e '.payload.kinds == ["other"]' >/dev/null
+}
+
+@test "a Read record never carries kinds" {
+  local record
+  record=$(ONLOOKER_SHELL_KINDS=test tool_history_build_record "$(cat "${REPO_ROOT}/test/fixtures/hook-inputs/post-tool-use-read.json")")
+  echo "$record" | jq -e '.event_type == "tool.file.read" and (.payload | has("kinds") | not)' >/dev/null
+}
+
+@test "a worktree honors shell_kinds from the main checkout's settings.local.json" {
+  # Layer 5 lives only in the main checkout, never in the worktree, and is the
+  # layer a cheap "does any settings file mention shell_kinds" check would
+  # miss if it only walked up from the worktree.
+  local main="${BATS_TEST_TMPDIR}/main" wt="${BATS_TEST_TMPDIR}/wt"
+  mkdir -p "${main}/.claude"
+  git -C "$main" init -q
+  git -C "$main" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$main" worktree add -q "$wt"
+  printf '%s' '{"shell_kinds": {"tasks": {"ci": "test"}}}' >"${main}/.claude/settings.local.json"
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'npm run ci' "$wt")")
+  echo "$record" | jq -e '.payload.kinds == ["test"]' >/dev/null
+}
+
+@test "user-level settings.local.json can turn kinds off" {
+  mkdir -p "$CLAUDE_HOME"
+  printf '%s' '{"shell_kinds": {"enabled": false}}' >"${CLAUDE_HOME}/settings.local.json"
+  local record
+  record=$(tool_history_build_record "$(_bash_input 'pnpm test')")
+  echo "$record" | jq -e '.payload | has("kinds") | not' >/dev/null
+}
