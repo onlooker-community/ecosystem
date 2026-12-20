@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.94.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.93.1...ecosystem-v0.94.0) (2026-12-20)
+
+
+### Features
+
+* classify a shell command line as test, lint, typecheck or build :mag: ([#712](https://github.com/onlooker-community/ecosystem/issues/712)) ([43ad0e3](https://github.com/onlooker-community/ecosystem/commit/43ad0e321d213a0892460588880a17e6bf12b2d1))
+* record what kind of command each Bash call ran :label: ([#714](https://github.com/onlooker-community/ecosystem/issues/714)) ([37598c8](https://github.com/onlooker-community/ecosystem/commit/37598c85d26b123207036036e64f1ba741b77379))
+
 ## [0.93.1](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.93.0...ecosystem-v0.93.1) (2026-12-18)
 
 
