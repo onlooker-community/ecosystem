@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.95.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.94.0...ecosystem-v0.95.0) (2026-12-21)
+
+
+### Features
+
+* record permission prompts, denials and interrupts :traffic_light: ([#716](https://github.com/onlooker-community/ecosystem/issues/716)) ([2eda5a4](https://github.com/onlooker-community/ecosystem/commit/2eda5a4e2f2685a4b531e6716b2e6373045e1511))
+
 ## [0.94.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.93.1...ecosystem-v0.94.0) (2026-12-20)
 
 
