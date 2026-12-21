@@ -72,6 +72,8 @@
     "onlooker.llm.failed",
     "onlooker.llm.skipped",
     "onlooker.watch.unmatched",
+    "permission.denied",
+    "permission.prompted",
     "prompt_rule.applied",
     "prompt_rule.matched",
     "scribe.distill.complete",
@@ -79,6 +81,7 @@
     "scribe.distill.skipped",
     "session.compact",
     "session.end",
+    "session.interrupted",
     "session.prompt",
     "session.start",
     "skill.invoked",
@@ -111,6 +114,7 @@
     "warden.threat.detected"
   ],
   "excluded": {
+    "attendant.pushback.detected": "attendant plugin not scaffolded yet; ONL-381 adds it next",
     "compass.check.canceled": "the 'compass: cancel' intervention reply is specified in docs/design.md but not wired up; no code path emits this yet",
     "curator.finding.acknowledged": "curator check deferred; see plugins/curator/README.md",
     "curator.finding.contradiction": "curator check deferred; see plugins/curator/README.md",
