@@ -16,6 +16,7 @@ source "$SCRIPT_DIR/../lib/onlooker-schema.sh"
 source "$SCRIPT_DIR/../lib/tool-history.sh"
 source "$SCRIPT_DIR/../lib/session-tracker.sh"
 source "$SCRIPT_DIR/../lib/turn-tracker.sh"
+source "$SCRIPT_DIR/../lib/friction.sh"
 
 hook_register "turn-tracker" "Turn Tracker" "Tracks conversation turns and emits session.prompt"
 
@@ -32,6 +33,13 @@ PAYLOAD=$(turn_tracker_build_prompt_payload "$SESSION_ID" "$PROMPT")
 if [[ -n "$PAYLOAD" ]]; then
 	session_tracker_emit "$SESSION_ID" "session.prompt" "$PAYLOAD" "$INPUT" \
 		|| hook_failure "Failed to emit session.prompt"
+fi
+
+# A permission prompt still pending at the next prompt was rejected: the call
+# never ran (ONL-381). Detached, because nothing reads it before the turn.
+if [[ -s "$(friction_pending_file "$SESSION_ID")" ]]; then
+	friction_emit_unanswered "$SESSION_ID" "$INPUT" </dev/null >/dev/null 2>&1 3>&- &
+	disown 2>/dev/null || true
 fi
 
 hook_success
