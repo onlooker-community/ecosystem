@@ -1,6 +1,6 @@
 {
   "name": "cue",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows a lesson at the moment it applies. At SessionStart cue arms the session with the lessons whose triggers could fire; when a tool call matches a trigger, the lesson's claim reaches the agent. Builds on the Onlooker ecosystem plugin and the onlooker CLI.",
   "author": {
     "name": "Onlooker Community",
