@@ -33,6 +33,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 | bursar | No | No (spend estimates) | — |
 | lineage | No | Yes, the added content of every change | Disable the plugin |
 | counsel | Yes, weekly | No (event types and counts) | Disable the plugin |
+| cue | No | The session's armed lessons: their text and trigger patterns | — |
 
 "Disable the plugin" means there is no config key for it today. Use `/plugin` to turn the whole plugin off.
 
@@ -86,6 +87,8 @@ Every plugin writes events to `logs/onlooker-events.jsonl` through the ecosystem
 - A random `machine_id` stored on your machine, stamped on every event.
 
 Some plugins add more: assayer's contradiction events include a Bash command and 240 characters of its output, and inspector's failure events include up to 4,096 bytes of lint output.
+
+cue's events carry ids and counts only, never a path, a command or a lesson's text. `cue.lesson.shown` names the lesson shown and the trigger that matched. `cue.window.closed` counts the next 20 Edit, Write, MultiEdit, NotebookEdit and Bash calls after a showing: how many matched the lesson's triggers again, how many of those failed, and how many failed in all. `cue.window.enabled: false` stops the counting. As with every event, `onlooker sync` sends only how many of each type a session had.
 
 Plugins that call a model add one `onlooker.llm.completed`, `onlooker.llm.failed` or `onlooker.llm.skipped` event per call. Each carries the purpose of the call, the model id, token counts by category (input, cache writes at 5 minutes and 1 hour, cache reads, output), the number of turns, the duration and the outcome. **Never the prompt, the reply or an error message**, which the schema enforces.
 
@@ -159,6 +162,7 @@ All paths are under `$ONLOOKER_DIR`. `<key>` is the project key derived from you
 | bursar | `bursar/projects/<key>/`, `bursar/sessions/` | Estimated spend per session, taken from governor |
 | lineage | `lineage/<key>/changes.jsonl` | For every change: the added content (secrets redacted, up to 4,000 characters per snippet), the path, and the session and transcript it came from |
 | counsel | `counsel/<key>/briefs/` | The weekly briefs |
+| cue | `cue/<session_id>/` | The armed playbook (lesson text and trigger patterns), a marker per lesson shown, and per shown lesson one character for each later hooked call: whether it matched again and whether it failed. No paths, commands or file content |
 
 Historian's and lineage's secret redaction both use the shared pattern list in `scripts/lib/onlooker-secret-patterns.sh`. It catches known secret formats, not everything sensitive. Add `[historian:skip]` to a message to keep historian from indexing it.
 
@@ -172,6 +176,7 @@ The ecosystem plugin's storage cleanup runs at session end, at most once a day (
 | `session-history/`, `scribe/sessions/`, `bursar/sessions/`, `compass/sessions/` | 90 days (`storage_gc.retention_days`) |
 | `logs/onlooker-events.jsonl`, `logs/hook-health.jsonl` | Rotated into one gzip file per month; each month is deleted 90 days after it ends (`storage_gc.logs_retention_days`) |
 | `historian/<key>/sessions/` | 365 days (`historian.indexing.retention_days`), applied by historian itself |
+| `cue/<session_id>/` | 7 days (`cue.retention_days`), applied by cue itself at session start |
 | Everything else, including `lineage/`, `archivist/`, `librarian/`, `tribunal/`, `counsel/`, `governance/` and `bursar/projects/` | Forever |
 
 Once a live log holds a past month, the cleanup splits it by month into files such as `logs/onlooker-events.2026-11.jsonl.gz`, and new lines start a fresh live file. Plugins that read history (counsel, bursar, the plugin-liveness check) read the monthly files too. If you read the logs yourself, use `gzip -dc` on the monthly files, or source `scripts/lib/log-segments.sh` and call `onlooker_log_cat <live-log> [days]`.

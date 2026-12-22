@@ -190,3 +190,67 @@ pick() {
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = "1" ]
   [ "$(printf '%s' "$output" | jq -r '.trigger_id')" = "$(ulid 11)" ]
 }
+
+# cue_rematch <kind> <input> <open-json>: the open lessons this call matches
+# again (ONL-383), one id per line.
+rematch() {
+  jq -L "$LIB" -n -r --slurpfile armed "$ARMED" --arg kind "$1" --arg input "$2" --argjson open "${3:-[]}" \
+    'include "cue-match"; $armed[0] | cue_rematch($kind; $input; $open)'
+}
+
+@test "cue_rematch agrees with cue_pick and with every vector's match" {
+  # Each vector as a one-lesson playbook: a rematch of the open lesson must be
+  # exactly a call that would have shown it, had it not been shown yet.
+  run jq -L "$LIB" -r '
+    include "cue-match";
+    .cases[]
+    | . as $c
+    | { repo_root: "/repo",
+        lessons: [{ id: "01H00000000000000000000001", claim: "c",
+                    triggers: [{ id: "01H00000000000000000000011", revision: 1,
+                                 kind: $c.kind, regex: $c.regex }] }] } as $a
+    | (if $c.kind == "file" then "/repo/" + $c.path else $c.command end) as $input
+    | ([$a | cue_pick($c.kind; $input; [])] | length > 0) as $picked
+    | ([$a | cue_rematch($c.kind; $input; ["01H00000000000000000000001"])] | length > 0) as $rematched
+    | select($picked != $rematched or $rematched != $c.matches) | .name' "$VECTORS"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "rematch differs for: $output" >&2; return 1; }
+}
+
+@test "cue_rematch matches an open lesson through any of its triggers" {
+  write_armed "$(lesson_json 1 one 'file:^src/' 'command:\\bpnpm test\\b')"
+  run rematch command "cd x && pnpm test" "[\"$(ulid 1)\"]"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(ulid 1)" ]
+}
+
+@test "cue_rematch returns every open lesson that matches, with no limit" {
+  write_armed "$(lesson_json 1 one 'file:^src/')" "$(lesson_json 2 two 'file:\\.ts$')" "$(lesson_json 3 three 'file:^src/a')"
+  run rematch file /repo/src/a.ts "[\"$(ulid 1)\",\"$(ulid 2)\",\"$(ulid 3)\"]"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n%s\n%s' "$(ulid 1)" "$(ulid 2)" "$(ulid 3)")" ]
+}
+
+@test "cue_rematch ignores a matching lesson whose window is not open" {
+  write_armed "$(lesson_json 1 one 'file:^src/')" "$(lesson_json 2 two 'file:^src/')"
+  run rematch file /repo/src/a.ts "[\"$(ulid 2)\"]"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(ulid 2)" ]
+}
+
+@test "cue_rematch ignores triggers of the other kind, and a quoted command" {
+  write_armed "$(lesson_json 1 one 'command:\\bpnpm test\\b')"
+  run rematch file "/repo/pnpm test" "[\"$(ulid 1)\"]"
+  [ "$status" -eq 0 ] || return 1
+  [ -z "$output" ] || return 1
+  run rematch command 'echo "pnpm test"' "[\"$(ulid 1)\"]"
+  [ "$status" -eq 0 ] || return 1
+  [ -z "$output" ]
+}
+
+@test "cue_rematch with no open window builds no subjects and returns nothing" {
+  write_armed "$(lesson_json 1 one 'command:\\bpnpm test\\b')"
+  run rematch command "pnpm test" "[]"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

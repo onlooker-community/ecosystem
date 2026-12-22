@@ -72,7 +72,7 @@ Context that survives compaction and sessions.
 - **archivist** — shipped — PreCompact, SessionStart. Extracts decisions, dead-ends, and open questions on compaction; reinjects the most important ones at the next SessionStart.
 - **historian** — shipped — SessionEnd. Chunks and sanitizes the session transcript and stores chunks locally for future retrieval. Indexing pipeline only; retrieval lands in a follow-up.
 - **librarian** — shipped — SessionEnd, skill. Consolidates archivist's per-session artifacts into the user's durable typed memory store; queues classified proposals for explicit confirmation.
-- **cue** — shipped — SessionStart, PostToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash). Arms the session with the lessons whose triggers could fire, via `onlooker playbook --armed`, and after a tool call that matches a trigger shows the lesson as context once per session. Fails soft when the onlooker CLI is absent.
+- **cue** — shipped — SessionStart, PostToolUse and PostToolUseFailure (Edit, Write, MultiEdit, NotebookEdit, Bash), PreCompact, SessionEnd. Arms the session with the lessons whose triggers could fire, via `onlooker playbook --armed`, and after a tool call that matches a trigger shows the lesson as context once per session. Then counts the next 20 hooked calls: how many matched the lesson's triggers again and how many failed (`cue.window.closed`, an observation and not the lesson's effect). Fails soft when the onlooker CLI is absent.
 - **curator** — shipped — SessionStart, skill. Maintenance pass over the typed memory store: four cheap heuristic checks (date decay, broken paths, broken index, orphaned memory) inside a wall-clock budget; surfaces findings, never edits the store directly.
 
 ## Discovery / Routing

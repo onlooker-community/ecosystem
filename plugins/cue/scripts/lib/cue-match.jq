@@ -58,29 +58,52 @@ def cue_test($subject; $regex):
 # armed.json lesson order, for lessons not already in $shown. Each lesson gives
 # its first trigger of $kind that matches. `path` is the repo-relative path for
 # a file match and null for a command match.
-def cue_pick($kind; $input; $shown):
+#
+# The subjects a trigger of $kind is tried against, run over armed.json: the
+# repo-relative path (none when outside the repository) or the segments.
+def cue_subjects($kind; $input):
   (.repo_root // "") as $root
-  | (any(.lessons[]?; any((.triggers // [])[]?; .kind == $kind))) as $armed_kind
+  | if $kind == "file"
+    then [$input | cue_relative($root)] | map(select(. != null))
+    else ($input | cue_segments)
+    end;
+
+# One trigger of a lesson, tried against built subjects.
+def cue_trigger_matches($kind; $subjects):
+  .kind == $kind and (.id | cue_ulid) and (.regex | type == "string")
+  and (.regex as $r | any($subjects[]; cue_test(.; $r)));
+
+def cue_pick($kind; $input; $shown):
+  (any(.lessons[]?; any((.triggers // [])[]?; .kind == $kind))) as $armed_kind
   # No subjects are built unless some trigger can use them: splitting a large
   # command is the one expensive step.
-  | (if ($armed_kind | not) then []
-     elif $kind == "file"
-     then [$input | cue_relative($root)] | map(select(. != null))
-     else ($input | cue_segments)
-     end) as $subjects
+  | (if ($armed_kind | not) then [] else cue_subjects($kind; $input) end) as $subjects
   | limit(2;
       .lessons[]?
       | select((.id | cue_ulid) and ((.id | IN($shown[])) | not))
       | . as $lesson
       | first(
           ($lesson.triggers // [])[]
-          | select(.kind == $kind and (.id | cue_ulid) and (.regex | type == "string"))
-          | . as $t
-          | select(any($subjects[]; cue_test(.; $t.regex)))
+          | select(cue_trigger_matches($kind; $subjects))
           | { lesson_id: $lesson.id,
               claim: $lesson.claim,
-              trigger_id: $t.id,
-              trigger_revision: $t.revision,
+              trigger_id: .id,
+              trigger_revision: .revision,
               path: (if $kind == "file" then $subjects[0] else null end) }
         )
     );
+
+# The ids in $open (lessons already shown, whose window is still open) that
+# this call matches again through any of their triggers of $kind (ONL-383).
+# The same subjects and the same per-trigger test as cue_pick, so a rematch is
+# exactly a call that would have shown the lesson had it not been shown yet.
+# No limit: every open window counts the call.
+def cue_rematch($kind; $input; $open):
+  [ .lessons[]? | select((.id | cue_ulid) and (.id | IN($open[]))) ] as $ls
+  | if any($ls[]; any((.triggers // [])[]?; .kind == $kind)) | not then empty
+    else
+      cue_subjects($kind; $input) as $subjects
+      | $ls[]
+      | select(any((.triggers // [])[]?; cue_trigger_matches($kind; $subjects)))
+      | .id
+    end;
