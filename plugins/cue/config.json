@@ -3,6 +3,10 @@
   "storage_path": "~/.onlooker",
   "cue": {
     "arm_timeout_seconds": 10,
-    "retention_days": 7
+    "retention_days": 7,
+    "window": {
+      "enabled": true,
+      "calls": 20
+    }
   }
 }

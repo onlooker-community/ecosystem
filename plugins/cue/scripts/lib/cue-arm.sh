@@ -26,6 +26,10 @@ hook_health_register "cue-arm"
 source "${SCRIPT_DIR}/cue-paths.sh"
 # shellcheck source=cue-config.sh
 source "${SCRIPT_DIR}/cue-config.sh"
+# shellcheck source=cue-events.sh
+source "${SCRIPT_DIR}/cue-events.sh"
+# shellcheck source=cue-window.sh
+source "${SCRIPT_DIR}/cue-window.sh"
 
 SESSION_ID="${1:-}"
 CWD="${2:-}"
@@ -45,6 +49,11 @@ _cue_fail() {
 
 [[ -d "$CWD" ]] || _cue_fail "cwd missing"
 mkdir -p "$SESSION_DIR" 2>/dev/null || _cue_fail "session dir"
+
+# Windows left open by sessions that never ended cleanly (ONL-383). Before the
+# CLI call, so an arming failure cannot skip it; this worker is detached, so
+# the emits never hold the session start.
+cue_window_sweep "$(dirname "$SESSION_DIR")" "$SESSION_ID"
 
 cue_config_load "$CWD"
 TIMEOUT=$(cue_config_get '.cue.arm_timeout_seconds')
