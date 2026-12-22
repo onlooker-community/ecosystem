@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.95.0...ecosystem-v0.96.0) (2026-12-22)
+
+
+### Features
+
+* **cue:** count the calls after a lesson is shown :eyes: ([#718](https://github.com/onlooker-community/ecosystem/issues/718)) ([5b944fe](https://github.com/onlooker-community/ecosystem/commit/5b944fe7ea3dee9db79898abf065ea0ba8d6b535))
+
 ## [0.95.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.94.0...ecosystem-v0.95.0) (2026-12-21)
 
 
