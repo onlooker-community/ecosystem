@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/onlooker-community/ecosystem/compare/lineage-v0.10.8...lineage-v0.11.0) (2026-12-23)
+
+
+### Features
+
+* **lineage:** measure whether the agent's added lines survive :seedling: ([#720](https://github.com/onlooker-community/ecosystem/issues/720)) ([1b9f75c](https://github.com/onlooker-community/ecosystem/commit/1b9f75c1c75c6aab41c6230b0b0fc2ec8ce93928))
+
 ## [0.10.8](https://github.com/onlooker-community/ecosystem/compare/lineage-v0.10.7...lineage-v0.10.8) (2026-12-13)
 
 

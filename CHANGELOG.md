@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.97.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.96.0...ecosystem-v0.97.0) (2026-12-23)
+
+
+### Features
+
+* **lineage:** measure whether the agent's added lines survive :seedling: ([#720](https://github.com/onlooker-community/ecosystem/issues/720)) ([1b9f75c](https://github.com/onlooker-community/ecosystem/commit/1b9f75c1c75c6aab41c6230b0b0fc2ec8ce93928))
+
 ## [0.96.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.95.0...ecosystem-v0.96.0) (2026-12-22)
 
 
