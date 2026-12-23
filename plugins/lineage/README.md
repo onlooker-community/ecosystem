@@ -112,7 +112,17 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
     "redact_secrets": true,
     "ignore_globs": ["**/.git/**", "**/node_modules/**", "**/dist/**", "**/*.lock"],
     "prompt_source": "historian_then_transcript",
-    "attribution_slack_seconds": 2
+    "attribution_slack_seconds": 2,
+    "survival": {
+      "enabled": true,
+      "days": 7,
+      "landing_window_days": 30,
+      "budget_ms": 5000,
+      "max_events_per_run": 200,
+      "min_interval_minutes": 60,
+      "backfill_max_age_days": 30,
+      "min_line_chars": 4
+    }
   }
 }
 ```
@@ -124,9 +134,55 @@ All keys are optional. Unset keys fall back to the plugin's `config.json` defaul
 | `ignore_globs` | `[".git", "node_modules", "dist", "*.lock"]` | Paths matching these are not recorded. Supports `**/<dir>/**` (path segment) and `**/*.<ext>` (suffix) shapes. |
 | `prompt_source` | `"historian_then_transcript"` | Prompt-resolution strategy: `historian_then_transcript`, `historian_only`, or `transcript_only`. |
 | `attribution_slack_seconds` | `2` | How far before a `Bash` command's reported start a file's mtime must be to count as predating it and be recorded with unknown authorship. Raise it on a filesystem with clock skew. |
+| `survival.enabled` | `true` | Run the [survival scan](#did-the-lines-last) at session start. |
+| `survival.days` | `7` | How old a change must be before it is measured. |
+| `survival.landing_window_days` | `30` | How long a change that has not reached the default branch is held before it is recorded as `not_landed`. Never less than `days`. |
+| `survival.budget_ms` | `5000` | Soft wall-clock budget for one scan, checked between changes. |
+| `survival.max_events_per_run` | `200` | At most this many `lineage.survival.measured` events per scan; the rest wait for the next one. |
+| `survival.min_interval_minutes` | `60` | A session start within this long of the last scan starts none. |
+| `survival.backfill_max_age_days` | `30` | At the first scan, changes older than this are skipped rather than measured. `0` means no limit. |
+| `survival.min_line_chars` | `4` | Lines shorter than this, trimmed, are too common to measure. Lines with no letter or digit are always skipped. |
+
+Every numeric value that is not a non-negative integer falls back to its default.
 
 Config resolves in three layers, latest wins: plugin `config.json` →
 `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` → `<repo>/.claude/settings.json`.
+
+## Did the lines last?
+
+At session start, lineage starts a detached worker that measures, once per
+change, how many of the change's added lines are still in the file at the tip
+of the default branch at least `survival.days` later. The session never waits
+for it. The design, with the measurements behind each choice, is in
+[`docs/superpowers/specs/2026-12-22-code-survival-design.md`](../../docs/superpowers/specs/2026-12-22-code-survival-design.md).
+
+- **The reference** is the default branch's tip as this machine last fetched
+  it (`origin/HEAD`, then a local `main` or `master`), never the checkout's
+  `HEAD`. Each change is measured once, so a number that depended on the
+  branch the scanning session had checked out would not be stable. The scan
+  never fetches.
+- **A line counts only if it was new.** Lines already in the default branch's
+  last commit before the change (an `Edit`'s unchanged context), lines an
+  earlier record in the same uncommitted stretch already added (a cumulative
+  `Bash` diff), redacted lines, and trivial lines (`}`, `fi`) are excluded and
+  counted under `lines_excluded`.
+- **A change that has not landed is held.** Until a default-branch commit
+  touches its file, it is rechecked on every scan. If one does within
+  `landing_window_days`, it is measured then; otherwise it is recorded as
+  `not_landed`.
+- **Survival describes roughly the first 4,000 characters of each change.**
+  Snippets are capped at `max_snippet_chars`, so every event carries both
+  `lines_added` (the full change) and `lines_measured`, and
+  `snippet_truncated`.
+
+**Reading the numbers.** The survival share is `Σ lines_surviving /
+Σ lines_measured` over the `measured`, `file_deleted` and
+`no_measurable_lines` outcomes. Report `not_landed` beside it as a count of
+changes and lines, never inside it. It mixes scratch work, abandoned work and
+branches open longer than the window, and folded in it would make a
+repository with many open branches look worse than it is. A surviving line is
+kept, not proven good, and the share describes one repository, not agent code
+in general.
 
 ## The `/lineage` query
 
@@ -142,7 +198,8 @@ Config resolves in three layers, latest wins: plugin `config.json` →
 ```text
 ~/.onlooker/lineage/<project-key>/
 ├── changes.jsonl        # append-only, one change record per line
-└── changes.jsonl.lock   # write lock
+├── changes.jsonl.lock   # write lock
+└── survival.json        # survival scan: watermark, held changes, last scan time
 
 ~/.onlooker/lineage-baselines/<scope-id>/
 └── <session-id>.json    # rolling per-session content-sha baseline for Bash
@@ -150,7 +207,9 @@ Config resolves in three layers, latest wins: plugin `config.json` →
 
 Each record: `{ change_id, ts, ts_epoch, session_id, turn?, tool, operation,
 file_path, lines_added, lines_removed, bytes, edit_count, content_sha256,
-added_snippets[], transcript_path, provenance_kind?, content_scope? }`. A record
+added_snippets[], transcript_path, provenance_kind?, content_scope?, rel_path? }`.
+`rel_path` is the path relative to the worktree root, written since ONL-385 so
+the survival scan never has to guess it once a worktree is deleted. A record
 with unknown authorship replaces `session_id`, `turn` and `transcript_path` with
 `authorship`, `authorship_reason` and `observed_by_session_id`. The added
 content lives only in this ledger; the bus event carries metadata and the
@@ -184,6 +243,8 @@ Lineage emits the canonical `lineage.*` surface from
 |-------|------|
 | `lineage.change.recorded` | At `PostToolUse`, after a change is appended to the ledger. Carries `project_key`, `session_id`, `file_path`, `tool`, `operation`, `change_id`, and metadata (`lines_added`/`lines_removed`/`bytes`/`edit_count`/`content_sha256`); no content. |
 | `lineage.query.answered` | When `/lineage` answers. Carries `project_key`, `file_path`, `matches`, and (for line queries) `line` and `resolved_via`. |
+| `lineage.survival.measured` | Once per change, when it reaches an outcome: `measured`, `file_deleted`, `no_measurable_lines`, `not_landed` or `path_unresolved`. Line counts, `days_elapsed`, `tool`, `scope`, `reference` and `change_id`; no path and no content. Schema 4.4.0+. |
+| `lineage.survival.scanned` | Once per survival scan: records considered, held and released, skip counts, the backlog, the budget and a `stop_reason`. Schema 4.4.0+. |
 
 ## Requirements
 

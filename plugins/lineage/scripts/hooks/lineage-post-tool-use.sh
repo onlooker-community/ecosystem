@@ -287,6 +287,9 @@ if [[ "$TOOL" == "Bash" ]]; then
 			"$TRANSCRIPT_PATH" "$ADDED" "$PROV_KIND" "$SCOPE" "$REMOVED" \
 			"$AUTHORSHIP_REASON")
 		[[ -z "$REC" ]] && continue
+		# The worktree-relative path, so the survival scan (ONL-385) need not
+		# reconstruct it from file_path once this worktree is gone.
+		REC=$(lineage_with_rel_path "$REC" "$REL")
 
 		if lineage_append "$PROJECT_KEY" "$REC"; then
 			# The payload mirrors the record's authorship. For an unknown
@@ -383,6 +386,9 @@ TS_EPOCH=$(lineage_now_epoch)
 RECORD=$(lineage_build_record "$CHANGE_ID" "$TS" "$TS_EPOCH" "$SESSION_ID" "$TURN" \
 	"$TOOL" "$FILE_PATH" "$TOOL_INPUT" "$MAX_CHARS" "$DO_REDACT" "$TRANSCRIPT_PATH")
 [[ -z "$RECORD" ]] && _done
+if [[ -n "$WORKTREE_ROOT" && "$FILE_PATH" == "$WORKTREE_ROOT"/* ]]; then
+	RECORD=$(lineage_with_rel_path "$RECORD" "${FILE_PATH#"$WORKTREE_ROOT"/}")
+fi
 
 if lineage_append "$PROJECT_KEY" "$RECORD"; then
 	# Lean bus event: metadata + digest only — never the added content.
