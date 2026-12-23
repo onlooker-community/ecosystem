@@ -87,3 +87,29 @@ lineage_config_prompt_source() {
 lineage_config_ignore_globs() {
 	lineage_config_get_json '.lineage.ignore_globs // ["**/.git/**","**/node_modules/**","**/dist/**","**/*.lock","**/package-lock.json","**/pnpm-lock.yaml","**/yarn.lock","**/bun.lockb"]' | jq -r '.[]'
 }
+
+# Survival scan (ONL-385). Off only when explicitly false.
+lineage_config_survival_enabled() {
+	local v
+	v=$(lineage_config_get '.lineage.survival.enabled')
+	[[ "$v" != "false" ]]
+}
+
+# A numeric survival setting, checked at read time: anything that is not a
+# non-negative integer falls back to the shipped default, so a typo in
+# settings.json can never reach arithmetic or zero out a window.
+# Usage: lineage_config_survival_int <key>
+lineage_config_survival_int() {
+	local key="$1" dflt
+	case "$key" in
+		days) dflt=7 ;;
+		landing_window_days) dflt=30 ;;
+		budget_ms) dflt=5000 ;;
+		max_events_per_run) dflt=200 ;;
+		min_interval_minutes) dflt=60 ;;
+		backfill_max_age_days) dflt=30 ;;
+		min_line_chars) dflt=4 ;;
+		*) return 1 ;;
+	esac
+	config_get_int "_lineage_CONFIG" ".lineage.survival.${key}" "$dflt"
+}

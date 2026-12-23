@@ -5,7 +5,11 @@
 # change per line. Each record:
 #   { change_id, ts, ts_epoch, session_id, turn?, tool, operation, file_path,
 #     lines_added, lines_removed, bytes, edit_count, content_sha256,
-#     added_snippets[], transcript_path, provenance_kind?, content_scope? }
+#     added_snippets[], transcript_path, provenance_kind?, content_scope?,
+#     rel_path? }
+#
+# rel_path (ONL-385) is added by lineage_with_rel_path after the build, from
+# the worktree root the hook already resolved.
 #
 # provenance_kind/content_scope are set only for the Bash path (see
 # lineage-baseline.sh) — omitted entirely for Edit/Write/MultiEdit records.
@@ -194,4 +198,22 @@ lineage_append() {
 		return "$ok"
 	fi
 	return 1
+}
+
+# Add rel_path, the path relative to the worktree root, to a built record.
+#
+# file_path is absolute and the record does not say which worktree it was in,
+# so once that worktree is deleted the survival scan (ONL-385) can only guess
+# the repository path from a suffix. With rel_path it never has to. A ledger
+# field, not an event field: lineage.change.recorded is unchanged. Returns the
+# record untouched when rel is empty or absolute, or when jq fails.
+# Usage: lineage_with_rel_path <record_json> <rel_path>
+lineage_with_rel_path() {
+	local rec="$1" rel="${2:-}" out
+	if [[ -z "$rel" || "$rel" == /* ]]; then
+		printf '%s' "$rec"
+		return 0
+	fi
+	out=$(printf '%s' "$rec" | jq -c --arg r "$rel" '. + {rel_path: $r}' 2>/dev/null) || out=""
+	printf '%s' "${out:-$rec}"
 }

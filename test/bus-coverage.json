@@ -64,6 +64,8 @@
     "librarian.tombstone.created",
     "lineage.change.recorded",
     "lineage.query.answered",
+    "lineage.survival.measured",
+    "lineage.survival.scanned",
     "memory.recalled",
     "onlooker.artifact.ready",
     "onlooker.currency.checked",

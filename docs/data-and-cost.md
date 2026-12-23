@@ -31,7 +31,7 @@ Everything here was read from the code and each plugin's `config.json`. The sour
 | customs | No | No (secret kinds and hosts only) | — |
 | governor | No | No (token estimates) | — |
 | bursar | No | No (spend estimates) | — |
-| lineage | No | Yes, the added content of every change | Disable the plugin |
+| lineage | No | Yes, the added content of every change. At session start, in the background and at most hourly, counts of how many of a change's lines are still on the default branch at least 7 days later (no paths or content in events) | `lineage.survival.enabled: false` stops the survival scan; disable the plugin to stop everything |
 | counsel | Yes, weekly | No (event types and counts) | Disable the plugin |
 | cue | No | The session's armed lessons: their text and trigger patterns | — |
 
@@ -160,7 +160,7 @@ All paths are under `$ONLOOKER_DIR`. `<key>` is the project key derived from you
 | customs | — | Events only: which kind of secret and which hosts, never the secret itself |
 | governor | `governance/ledgers/` | Estimated tokens and cost per subagent spawn |
 | bursar | `bursar/projects/<key>/`, `bursar/sessions/` | Estimated spend per session, taken from governor |
-| lineage | `lineage/<key>/changes.jsonl` | For every change: the added content (secrets redacted, up to 4,000 characters per snippet), the path, and the session and transcript it came from |
+| lineage | `lineage/<key>/changes.jsonl`, `lineage/<key>/survival.json` | For every change: the added content (secrets redacted, up to 4,000 characters per snippet), the path, and the session and transcript it came from. `survival.json` holds the survival scan's watermark and the ids of changes waiting to land |
 | counsel | `counsel/<key>/briefs/` | The weekly briefs |
 | cue | `cue/<session_id>/` | The armed playbook (lesson text and trigger patterns), a marker per lesson shown, and per shown lesson one character for each later hooked call: whether it matched again and whether it failed. No paths, commands or file content |
 

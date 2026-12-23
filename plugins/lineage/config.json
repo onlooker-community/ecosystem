@@ -15,6 +15,16 @@
       "**/bun.lockb"
     ],
     "prompt_source": "historian_then_transcript",
-    "attribution_slack_seconds": 2
+    "attribution_slack_seconds": 2,
+    "survival": {
+      "enabled": true,
+      "days": 7,
+      "landing_window_days": 30,
+      "budget_ms": 5000,
+      "max_events_per_run": 200,
+      "min_interval_minutes": 60,
+      "backfill_max_age_days": 30,
+      "min_line_chars": 4
+    }
   }
 }
