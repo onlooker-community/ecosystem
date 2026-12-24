@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/onlooker-community/ecosystem/compare/echo-v0.14.0...echo-v0.15.0) (2026-12-24)
+
+
+### Features
+
+* **echo:** record measurement calls in the event log :abacus: ([#722](https://github.com/onlooker-community/ecosystem/issues/722)) ([4aee488](https://github.com/onlooker-community/ecosystem/commit/4aee488ebcce1cfc89849eb22af4607303bd4f5c))
+
 ## [0.14.0](https://github.com/onlooker-community/ecosystem/compare/echo-v0.13.8...echo-v0.14.0) (2026-12-17)
 
 

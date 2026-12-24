@@ -1,8 +1,8 @@
 {
-  ".": "0.97.0",
+  ".": "0.98.0",
   "plugins/archivist": "0.11.0",
   "plugins/tribunal": "1.12.0",
-  "plugins/echo": "0.14.0",
+  "plugins/echo": "0.15.0",
   "plugins/cartographer": "0.14.0",
   "plugins/governor": "0.8.7",
   "plugins/compass": "0.11.0",
