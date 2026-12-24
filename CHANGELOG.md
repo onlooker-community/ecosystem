@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.98.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.97.0...ecosystem-v0.98.0) (2026-12-24)
+
+
+### Features
+
+* **echo:** record measurement calls in the event log :abacus: ([#722](https://github.com/onlooker-community/ecosystem/issues/722)) ([4aee488](https://github.com/onlooker-community/ecosystem/commit/4aee488ebcce1cfc89849eb22af4607303bd4f5c))
+
 ## [0.97.0](https://github.com/onlooker-community/ecosystem/compare/ecosystem-v0.96.0...ecosystem-v0.97.0) (2026-12-23)
 
 
