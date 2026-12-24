@@ -49,7 +49,7 @@ Every call goes through one shared wrapper, `scripts/lib/onlooker-llm.sh`. It as
 
 **A call costs more than its prompt.** Even with everything above turned off, each nested session still loads Claude Code's own system prompt and tool definitions. Measured on Claude Code 2.1.309, a 30-character prompt to Haiku 4.5 read 15,799 cached tokens and wrote 3,695 more to the cache: about $0.009 at list price before the prompt itself. Compass's 5 samples per check each pay that.
 
-**Each call is recorded as an `onlooker.llm.*` event** (ONL-375). See [The shared event log](#the-shared-event-log). Echo's measurement scripts are the exception: echo has no event emitter, so their calls are never recorded.
+**Each call is recorded as an `onlooker.llm.*` event** (ONL-375). See [The shared event log](#the-shared-event-log). That includes echo's measurement scripts. They run by hand, outside any session, so their calls are recorded under session id `unknown`.
 
 | Plugin | When | Calls per firing | What it sends | Model key | Source |
 |--------|------|------------------|---------------|-----------|--------|

@@ -4,9 +4,9 @@
 # wrapper (ONL-375): the same isolation flags as every plugin call, and the
 # reply read out of the CLI's JSON result.
 #
-# Echo has no emitter since its hooks were retired (ONL-103), so these calls
-# pass no --emit and record no event. That is a known gap: a measurement run's
-# spend stays out of the event log.
+# Echo lost its emitter when its hooks were retired (ONL-103), and for a while
+# these calls recorded nothing, so a measurement run's spend, 30 or more calls,
+# never reached the event log. They pass --emit echo_emit_event now.
 
 setup() {
 	# shellcheck source=../helpers/setup.bash
@@ -59,8 +59,31 @@ setup() {
 	grep -rq '"same"' "$OUT_DIR"
 }
 
-@test "a measurement run records no onlooker.llm event" {
+@test "each spread sample is recorded as a completed call" {
 	run "${PLUGIN_ROOT}/scripts/measure-judge-spread.sh" --samples 4 --out "$OUT_DIR" "${SUBJECT_DIR}/one.md"
 	[ -f "${OUT_DIR}/samples.json" ] || return 1
-	! grep -q 'onlooker.llm' "$ONLOOKER_EVENTS_LOG" 2>/dev/null
+	await_events onlooker.llm.completed 4 20 || return 1
+	grep '"event_type":"onlooker.llm.completed"' "$ONLOOKER_EVENTS_LOG" \
+		| jq -se 'length == 4 and all(.plugin == "echo"
+			and .payload.purpose == "judge_spread_measure" and .payload.outcome == "ok")' >/dev/null
+}
+
+@test "a pairwise comparison is recorded as a completed call" {
+	run "${PLUGIN_ROOT}/scripts/measure-pairwise-discrimination.sh" --repeats 1 --out "$OUT_DIR" \
+		"${SUBJECT_DIR}/one.md" "${SUBJECT_DIR}/two.md"
+	[ "$status" -eq 0 ] || { echo "$output"; return 1; }
+	await_events onlooker.llm.completed 1 20 || return 1
+	grep '"event_type":"onlooker.llm.completed"' "$ONLOOKER_EVENTS_LOG" | tail -n 1 \
+		| jq -e '.plugin == "echo" and .payload.purpose == "pairwise_measure"' >/dev/null
+}
+
+@test "a run started by hand, with no plugin root set, is still recorded" {
+	# How these scripts are actually run: from a shell, outside any hook, so
+	# CLAUDE_PLUGIN_ROOT is unset and the emitter has to find itself.
+	run env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_SESSION_ID \
+		"${PLUGIN_ROOT}/scripts/measure-judge-spread.sh" --samples 2 --out "$OUT_DIR" "${SUBJECT_DIR}/one.md"
+	[ -f "${OUT_DIR}/samples.json" ] || return 1
+	await_events onlooker.llm.completed 2 20 || return 1
+	grep '"event_type":"onlooker.llm.completed"' "$ONLOOKER_EVENTS_LOG" | tail -n 1 \
+		| jq -e '.plugin == "echo" and .session_id == "unknown"' >/dev/null
 }

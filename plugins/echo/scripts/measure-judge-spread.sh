@@ -34,6 +34,8 @@ source "${PLUGIN_ROOT}/scripts/lib/echo-config.sh"
 source "${PLUGIN_ROOT}/scripts/lib/echo-judge-prompt.sh"
 # shellcheck source=lib/onlooker-llm.sh
 source "${PLUGIN_ROOT}/scripts/lib/onlooker-llm.sh"
+# shellcheck source=lib/echo-events.sh
+source "${PLUGIN_ROOT}/scripts/lib/echo-events.sh"
 
 SAMPLES=10
 DRY_RUN=0
@@ -145,9 +147,10 @@ for f in "${FILES[@]}"; do
 		# The prompt alone (ONL-255), so a measurement doesn't depend on whose
 		# CLAUDE.md, memory or thinking budget the run picked up, from the
 		# claude running this session when there is one (ONL-330). The shared
-		# wrapper does both (ONL-375). Echo has no emitter since its hooks were
-		# retired (ONL-103), so these hand-run calls record no event.
+		# wrapper does both, and records each call as an onlooker.llm.* event
+		# (ONL-375).
 		response=$(onlooker_llm_call echo judge_spread_measure "$EVAL_MODEL" "$TIMEOUT_SECS" "$PROMPT_FILE" \
+			--emit echo_emit_event \
 			2>/dev/null) || response=""
 
 		clean=$(printf '%s' "$response" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//')
